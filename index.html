@@ -483,6 +483,9 @@ const exportProgressBackup=()=>{
     const records=JSON.parse(localStorage.getItem(LEARNING_STORAGE_KEY)||'{}')||{};
     const activity=JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};
     const customBooks=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||'[]')||[];
+    const aiTranslationHistory=JSON.parse(localStorage.getItem('vocab_ai_translation_history_v1')||'[]')||[];
+    const aiDailyTranslation=JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null');
+    const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0;
     // 除了每張卡的統計紀錄，也輸出一份攤平的逐次複習事件表，方便檢查時間序列。
     // 舊版只有按鈕次數的資料不會有 history，不能憑空補出過去的時間。
     const reviewHistory=Object.entries(records).flatMap(([wordKey,raw])=>{
@@ -491,12 +494,15 @@ const exportProgressBackup=()=>{
     }).filter(event=>event.at).sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
     const backup={
       format:'lexicon-studio-progress-backup',
-      version:2,
+      version:3,
       exportedAt:new Date().toISOString(),
       learningRecords:records,
       reviewHistory,
       dailyActivity:activity,
-      customBooks:Array.isArray(customBooks)?customBooks:[]
+      customBooks:Array.isArray(customBooks)?customBooks:[],
+      aiTranslationHistory:Array.isArray(aiTranslationHistory)?aiTranslationHistory:[],
+      aiDailyTranslation,
+      aiTokenTotal
     };
     const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
     const url=URL.createObjectURL(blob);
@@ -543,6 +549,32 @@ const importProgressBackup=async(event)=>{
     setStats(state.stats);setStarredWords(state.starred);setCardMastery(state.mastery);setLastReviewedAt(state.lastReviewedAt);
     setDailyActivity(mergedActivity);
     setBooks([BUILTIN_BOOK,ALLPLUS_BOOK,...mergedBooks]);
+
+    // AI 練習資料為選填欄位，舊版備份沒有這些欄位時維持目前資料。
+    if(Array.isArray(backup.aiTranslationHistory)){
+      const currentAiHistory=JSON.parse(localStorage.getItem('vocab_ai_translation_history_v1')||'[]')||[];
+      const historyMap=new Map();
+      [...backup.aiTranslationHistory,...(Array.isArray(currentAiHistory)?currentAiHistory:[])].forEach(item=>{
+        const key=item?.gradedAt||item?.date+'|'+item?.question;
+        if(item&&key)historyMap.set(String(key),item);
+      });
+      const mergedAiHistory=[...historyMap.values()].sort((a,b)=>(Number(b.gradedAt)||0)-(Number(a.gradedAt)||0)).slice(0,50);
+      localStorage.setItem('vocab_ai_translation_history_v1',JSON.stringify(mergedAiHistory));
+      setAiTranslationHistory(mergedAiHistory);
+    }
+    if(backup.aiDailyTranslation){
+      const currentChallenge=JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null');
+      const incomingChallenge=backup.aiDailyTranslation;
+      const selectedChallenge=currentChallenge&&currentChallenge.date>incomingChallenge.date?currentChallenge:incomingChallenge;
+      localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(selectedChallenge));
+      setAiDailyChallenge(selectedChallenge);
+      setAiTranslationAnswer(selectedChallenge.answer||'');
+    }
+    if(Number.isFinite(Number(backup.aiTokenTotal))){
+      const mergedTokenTotal=Math.max(Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0,Number(backup.aiTokenTotal)||0);
+      localStorage.setItem('vocab_ai_token_total_v1',String(mergedTokenTotal));
+      setAiUsageTotal(mergedTokenTotal);
+    }
     setNotice(`匯入完成！目前共有 ${Object.keys(mergedRecords).length} 筆字卡紀錄。原本只存在於此裝置的其他紀錄已保留。`);
   }catch(e){
     console.error('匯入備份失敗',e);
