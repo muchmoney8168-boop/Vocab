@@ -7,7 +7,10 @@
 <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>  
 <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>  
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>  
-<script src="https://cdn.tailwindcss.com"></script>  
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>  
 <style>  
 body{background:#090d18;color:#f3f4f6;-webkit-tap-highlight-color:transparent;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Oxygen,Ubuntu,Cantarell,sans-serif}  
 .perspective-1000{perspective:1000px}.transform-style-3d{transform-style:preserve-3d}  
@@ -19,7 +22,108 @@ body{background:#090d18;color:#f3f4f6;-webkit-tap-highlight-color:transparent;fo
 <div id="root"></div>  
   
 <script type="text/babel">  
-const{useState,useEffect,useRef}=React;  
+const{useState,useEffect,useRef}=React;
+
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD0776TTrzRkHOI-uJVnWIViy1_D1wvYkA",
+  authDomain: "vocab-app-2c4ae.firebaseapp.com",
+  projectId: "vocab-app-2c4ae",
+  storageBucket: "vocab-app-2c4ae.firebasestorage.app",
+  messagingSenderId: "953795391861",
+  appId: "1:953795391861:web:d06beb8bdec12fad1b633c"
+};
+const CLOUD_STORAGE_KEYS = [
+  LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY,
+  'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
+  'vocab_ai_token_total_v1'
+];
+let cloudSyncUser = null;
+let cloudSyncReady = false;
+let cloudSyncTimer = null;
+const readCloudLocalData = () => Object.fromEntries(CLOUD_STORAGE_KEYS.map(key => [key, localStorage.getItem(key)]));
+const parseCloudValue = (raw, fallback) => { try { return raw == null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+const mergeCloudData = (localData, cloudData) => {
+  const localRecords = parseCloudValue(localData[LEARNING_STORAGE_KEY], {});
+  const cloudRecords = parseCloudValue(cloudData[LEARNING_STORAGE_KEY], {});
+  const mergedRecords = {};
+  for (const key of new Set([...Object.keys(cloudRecords || {}), ...Object.keys(localRecords || {})])) {
+    const a = cloudRecords?.[key] || {}, b = localRecords?.[key] || {};
+    const latest = (Number(b.lastReviewedAt) || 0) >= (Number(a.lastReviewedAt) || 0) ? b : a;
+    const historyMap = new Map();
+    [...(Array.isArray(a.history) ? a.history : []), ...(Array.isArray(b.history) ? b.history : [])].forEach(event => {
+      const eventKey = [event?.at || '', event?.rating || '', event?.scoreAfter ?? ''].join('|');
+      if (event && (event.at || event.rating)) historyMap.set(eventKey, event);
+    });
+    mergedRecords[key] = {
+      ...a, ...b, ...latest,
+      red: Math.max(Number(a.red) || 0, Number(b.red) || 0),
+      yellow: Math.max(Number(a.yellow) || 0, Number(b.yellow) || 0),
+      green: Math.max(Number(a.green) || 0, Number(b.green) || 0),
+      blue: Math.max(Number(a.blue) || 0, Number(b.blue) || 0),
+      yellowStar: !!(a.yellowStar || b.yellowStar),
+      blueStar: !!(a.blueStar || b.blueStar),
+      history: [...historyMap.values()].sort((x,y) => (Number(x.at) || new Date(x.at || 0).getTime() || 0) - (Number(y.at) || new Date(y.at || 0).getTime() || 0)).slice(-200)
+    };
+  }
+  const localBooks = parseCloudValue(localData[BOOKS_STORAGE_KEY], []);
+  const cloudBooks = parseCloudValue(cloudData[BOOKS_STORAGE_KEY], []);
+  const bookMap = new Map();
+  [...(Array.isArray(cloudBooks) ? cloudBooks : []), ...(Array.isArray(localBooks) ? localBooks : [])].forEach(book => {
+    if (!book?.id || book.id === BUILTIN_BOOK_ID || book.id === ALLPLUS_BOOK.id) return;
+    const old = bookMap.get(book.id);
+    if (!old) { bookMap.set(book.id, book); return; }
+    const words = new Map();
+    [...(Array.isArray(old.words) ? old.words : []), ...(Array.isArray(book.words) ? book.words : [])].forEach(word => {
+      const id = String(word?.id ?? word?.en ?? '');
+      if (id) words.set(id, word);
+    });
+    bookMap.set(book.id, { ...old, ...book, words: [...words.values()] });
+  });
+  const localActivity = parseCloudValue(localData[DAILY_ACTIVITY_KEY], {});
+  const cloudActivity = parseCloudValue(cloudData[DAILY_ACTIVITY_KEY], {});
+  const activity = { ...cloudActivity };
+  Object.entries(localActivity || {}).forEach(([day,count]) => activity[day] = Math.max(Number(activity[day]) || 0, Number(count) || 0));
+  const localHistory = parseCloudValue(localData['vocab_ai_translation_history_v1'], []);
+  const cloudHistory = parseCloudValue(cloudData['vocab_ai_translation_history_v1'], []);
+  const historyMap = new Map();
+  [...(Array.isArray(cloudHistory) ? cloudHistory : []), ...(Array.isArray(localHistory) ? localHistory : [])].forEach(item => {
+    const key = String(item?.gradedAt || (item?.date + '|' + item?.question) || '');
+    if (item && key) historyMap.set(key, item);
+  });
+  const localChallenge = parseCloudValue(localData['vocab_ai_daily_translation_v1'], null);
+  const cloudChallenge = parseCloudValue(cloudData['vocab_ai_daily_translation_v1'], null);
+  const challenge = !localChallenge ? cloudChallenge : !cloudChallenge ? localChallenge :
+    (String(localChallenge.date || '') > String(cloudChallenge.date || '') ? localChallenge : cloudChallenge);
+  const localTokens = Number(localData['vocab_ai_token_total_v1']) || 0;
+  const cloudTokens = Number(cloudData['vocab_ai_token_total_v1']) || 0;
+  return {
+    [LEARNING_STORAGE_KEY]: JSON.stringify(mergedRecords),
+    [DAILY_ACTIVITY_KEY]: JSON.stringify(activity),
+    [BOOKS_STORAGE_KEY]: JSON.stringify([...bookMap.values()]),
+    'vocab_ai_translation_history_v1': JSON.stringify([...historyMap.values()].sort((a,b) => (Number(b.gradedAt)||0) - (Number(a.gradedAt)||0)).slice(0,50)),
+    'vocab_ai_daily_translation_v1': challenge ? JSON.stringify(challenge) : null,
+    'vocab_ai_token_total_v1': String(Math.max(localTokens, cloudTokens))
+  };
+};
+const writeCloudSnapshot = async () => {
+  if (!cloudSyncUser || !cloudSyncReady) return;
+  const data = readCloudLocalData();
+  const payload = JSON.stringify(data);
+  if (payload.length > 850000) throw new Error('資料量已接近雲端單筆文件上限，請先匯出備份並聯絡維護者。');
+  await firebase.firestore().doc('users/' + cloudSyncUser.uid + '/vocabData/main').set({
+    payload,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+};
+const scheduleCloudSync = () => {
+  if (!cloudSyncUser || !cloudSyncReady) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(async () => {
+    try { await writeCloudSnapshot(); window.dispatchEvent(new CustomEvent('vocab-cloud-sync-status', {detail:'已同步'})); }
+    catch (error) { console.error('雲端同步失敗：', error); window.dispatchEvent(new CustomEvent('vocab-cloud-sync-status', {detail:'同步失敗：' + (error.message || '請稍後重試')})); }
+  }, 1200);
+};
+  
   
 const DEFAULT_WORDS=[  
 {id:4151,en:"sore",pos:"adj.",zh:"疼痛的",ex:"Poor girl! It must be extreme sore. Be brave!<br>可憐的女孩，一定很痛吧。勇敢一點喔。",root:"古英語 sār（受傷痛楚）",mem:"諧音「瘦兒」：太過瘦弱的孩子跌倒容易感到疼痛。",group:"Group 84"},  
@@ -90,7 +194,8 @@ const initialLearning=initialLearningRef.current;
 const[words,setWords]=useState([]),[currentIndex,setCurrentIndex]=useState(0),[isFlipped,setIsFlipped]=useState(false);
 const[stats,setStats]=useState(initialLearning.stats),[starredWords,setStarredWords]=useState(initialLearning.starred);
 const[cardMastery,setCardMastery]=useState(initialLearning.mastery),[lastReviewedAt,setLastReviewedAt]=useState(initialLearning.lastReviewedAt);  
-const[isLoading,setIsLoading]=useState(true),[notice,setNotice]=useState(null),[showHelpModal,setShowHelpModal]=useState(false);  
+const[isLoading,setIsLoading]=useState(true),[notice,setNotice]=useState(null),[showHelpModal,setShowHelpModal]=useState(false);
+const[cloudUser,setCloudUser]=useState(null),[cloudStatus,setCloudStatus]=useState('尚未登入');  
   
 const groupCacheRef=useRef({});  
 const groupLoadingRef=useRef({});  
@@ -782,6 +887,18 @@ return(
   </button>
   <button onClick={resetApp} className="w-10 h-10 rounded-xl border border-white/10 bg-white/[.04] text-gray-400 hover:text-white hover:bg-white/[.08] transition" title="重置學習紀錄">↺</button>
 </header>
+<div className="mb-5 rounded-2xl border border-emerald-900/60 bg-emerald-950/20 p-3">
+  <div className="flex items-center justify-between gap-3">
+    <div className="min-w-0">
+      <div className="text-xs text-emerald-200 font-bold">☁️ 跨裝置雲端同步</div>
+      <div className="mt-1 text-[11px] text-slate-400 truncate">{cloudUser ? (cloudUser.email || 'Google 帳號') + ' · ' + cloudStatus : cloudStatus}</div>
+    </div>
+    {cloudUser
+      ? <button onClick={handleCloudSignOut} className="shrink-0 rounded-xl border border-emerald-800 bg-emerald-950/50 px-3 py-2 text-xs font-bold text-emerald-100">登出</button>
+      : <button onClick={handleCloudSignIn} className="shrink-0 rounded-xl bg-emerald-700 hover:bg-emerald-600 px-3 py-2 text-xs font-bold text-white">使用 Google 登入</button>}
+  </div>
+  <p className="mt-2 text-[10px] leading-relaxed text-slate-500">登入後會合併此裝置與雲端的學習紀錄、書架及 AI 練習資料；之後的變更會自動同步。仍建議定期匯出 JSON 備份。</p>
+</div>
 <div className="mb-5 rounded-2xl border border-indigo-900/70 bg-indigo-950/30 p-3">
   <div className="text-xs text-indigo-200 font-bold mb-2">🛡️ 學習紀錄備份</div>
   <div className="grid grid-cols-2 gap-2">
