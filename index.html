@@ -1251,7 +1251,7 @@ return(
   <div className="flex items-center justify-between gap-2">
     <span className="text-xs text-gray-400 font-medium shrink-0">快速選組：</span>
     <div className="flex items-center gap-2">
-      <span className="text-sm font-black text-indigo-300">{selectedBankGroup==='ALL'?'全部組別':`第 ${String(Number(selectedBankGroup.replace('Group ',''))).padStart(2,'0')} 組`}</span>
+      <span className="text-sm font-black text-indigo-300">{selectedBankGroup==='ALL'?'全部組別':activeBook.id===BUILTIN_BOOK_ID?`第 ${String(Number(selectedBankGroup.replace('Group ',''))).padStart(2,'0')} 組`:selectedBankGroup}</span>
       <button type="button" onClick={async()=>{setSelectedBankGroup('ALL');setCurrentIndex(0);setIsFlipped(false);if(activeBook.id!==BUILTIN_BOOK_ID){setWords(activeBook.words||[]);setNotice(`已顯示「${activeBook.title}」全部單字，共 ${activeBook.words?.length||0} 個`)}else{setIsLoading(true);try{const allData=await loadAllGroups();setWords(allData);setNotice(`已載入全部可用單字，共 ${allData.length} 個`)}catch(error){setNotice(`❌ 載入全部單字失敗：${error.message}`)}finally{setIsLoading(false)}}}} className={`px-2 py-1 rounded-md border text-[10px] font-bold ${selectedBankGroup==='ALL'?'bg-indigo-500/20 border-indigo-500 text-indigo-200':'bg-gray-900 border-gray-700 text-gray-400'}`}>全部</button>
     </div>
   </div>
