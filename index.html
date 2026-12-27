@@ -201,6 +201,74 @@ const bankLoadRequestRef=useRef(0);
 const reviewStartRequestRef=useRef(0);  
 const fileInputRef=useRef(null);
 const progressBackupInputRef=useRef(null);
+
+useEffect(() => {
+  if (!window.firebase || !firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+  const originalSetItem = Storage.prototype.setItem;
+  const originalRemoveItem = Storage.prototype.removeItem;
+  if (!window.__vocabCloudStorageWatcher) {
+    Storage.prototype.setItem = function(key, value) {
+      originalSetItem.call(this, key, value);
+      if (this === window.localStorage && CLOUD_STORAGE_KEYS.includes(String(key))) scheduleCloudSync();
+    };
+    Storage.prototype.removeItem = function(key) {
+      originalRemoveItem.call(this, key);
+      if (this === window.localStorage && CLOUD_STORAGE_KEYS.includes(String(key))) scheduleCloudSync();
+    };
+    window.__vocabCloudStorageWatcher = true;
+  }
+  const unsubscribe = firebase.auth().onAuthStateChanged(async user => {
+    cloudSyncReady = false;
+    cloudSyncUser = user || null;
+    setCloudUser(user || null);
+    if (!user) { setCloudStatus('尚未登入'); return; }
+    setCloudStatus('正在載入雲端資料……');
+    try {
+      const ref = firebase.firestore().doc('users/' + user.uid + '/vocabData/main');
+      const snapshot = await ref.get();
+      const localData = readCloudLocalData();
+      const cloudData = snapshot.exists ? parseCloudValue(snapshot.data()?.payload, {}) : {};
+      const merged = mergeCloudData(localData, cloudData);
+      Object.entries(merged).forEach(([key,value]) => {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      });
+      const mergedRecords = parseCloudValue(merged[LEARNING_STORAGE_KEY], {});
+      const learning = buildLearningState(mergedRecords);
+      setStats(learning.stats); setStarredWords(learning.starred); setCardMastery(learning.mastery); setLastReviewedAt(learning.lastReviewedAt);
+      setDailyActivity(parseCloudValue(merged[DAILY_ACTIVITY_KEY], {}));
+      const customBooks = parseCloudValue(merged[BOOKS_STORAGE_KEY], []);
+      setBooks([BUILTIN_BOOK, ALLPLUS_BOOK, ...(Array.isArray(customBooks) ? customBooks : [])]);
+      setAiTranslationHistory(parseCloudValue(merged['vocab_ai_translation_history_v1'], []));
+      const challenge = parseCloudValue(merged['vocab_ai_daily_translation_v1'], null);
+      setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
+      setAiUsageTotal(Number(merged['vocab_ai_token_total_v1']) || 0);
+      cloudSyncReady = true;
+      await writeCloudSnapshot();
+      setCloudStatus('已連結並同步');
+    } catch (error) {
+      console.error('Firebase 初始化同步失敗：', error);
+      setCloudStatus('同步失敗：' + (error.message || '請檢查 Firebase 設定'));
+    }
+  });
+  const statusListener = event => setCloudStatus(event.detail || '同步中……');
+  window.addEventListener('vocab-cloud-sync-status', statusListener);
+  return () => { unsubscribe(); window.removeEventListener('vocab-cloud-sync-status', statusListener); };
+}, []);
+const handleCloudSignIn = async () => {
+  try {
+    setCloudStatus('正在開啟 Google 登入……');
+    await firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  } catch (error) {
+    console.error('Google 登入失敗：', error);
+    setCloudStatus('登入失敗：' + (error.message || '請稍後重試'));
+  }
+};
+const handleCloudSignOut = async () => {
+  try { await firebase.auth().signOut(); setCloudStatus('已登出'); }
+  catch (error) { setCloudStatus('登出失敗：' + (error.message || '請稍後重試')); }
+};
+
 const aiImageInputRef=useRef(null);
 const[aiTab,setAiTab]=useState('vocabulary');
 const[aiAccessCode,setAiAccessCode]=useState('');
