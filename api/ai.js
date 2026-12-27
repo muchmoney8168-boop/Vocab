@@ -34,7 +34,7 @@ function parseModelJson(text) {
 function buildRequest(action, body) {
   const parts = [];
   let systemInstruction = "";
-  let maxOutputTokens = 2048;
+  let maxOutputTokens = 8192;
 
   const cardSchemaText =
     '輸出格式必須為 JSON 物件 {"cards":[{"en":"單字原形","pos":"詞性","phonetic":"IPA 音標","zh":"繁體中文主要意思","ex":"英文例句<br>繁體中文翻譯","root":"可靠的字根或字源；不確定時明確寫「無可靠字源資料」","mem":"準確、自然且有助記憶的聯想","synonyms":["近義詞"],"antonyms":["反義詞"],"collocations":["常見搭配詞"]}]}。' +
