@@ -291,9 +291,14 @@ const[dailyActivity,setDailyActivity]=useState(()=>loadDailyActivity());
 const[books,setBooks]=useState(()=>loadBooks());
 const[activeBookId,setActiveBookId]=useState(BUILTIN_BOOK_ID);
 const[bookManagerId,setBookManagerId]=useState(null);
+const[showCreateBookModal,setShowCreateBookModal]=useState(false);
+const[createBookTitle,setCreateBookTitle]=useState('');
+const[newGroupName,setNewGroupName]=useState('');
+const[aiTargetBookId,setAiTargetBookId]=useState('ai_vocab_book');
+const[aiTargetGroup,setAiTargetGroup]=useState('Group 1');
 const activeBook=books.find(b=>b.id===activeBookId)||BUILTIN_BOOK;
-const learningKey=(id,bookId=activeBookId)=>`${bookId}::${String(id)}`;
-const bookGroups=activeBook.id===BUILTIN_BOOK_ID?Array.from({length:90},(_,i)=>`Group ${i+1}`):[...new Set((activeBook.words||words).map(w=>w.group||'Group 1'))];  
+const learningKey=(id,bookId=activeBookId)=>String(bookId)+'::'+String(id);
+const bookGroups=activeBook.id===BUILTIN_BOOK_ID?Array.from({length:90},(_,i)=>'Group '+(i+1)):[...new Set([...(activeBook.groups||[]),...(activeBook.words||words).map(w=>w.group||'Group 1')])];  
 const[selectedBankGroup,setSelectedBankGroup]=useState('ALL');  
 const[showGroupPicker,setShowGroupPicker]=useState(false);  
 const[groupInput,setGroupInput]=useState('1');  
@@ -761,6 +766,27 @@ setStats({red:0,yellow:0,green:0,blue:0});setStarredWords({});setCardMastery({})
 setNotice("已清除所有學習進度、歷史記錄與星號標記。單字 JSON 不受影響。");
 };  
   
+const createCustomBook=(title)=>{
+  const clean=String(title||'').trim();if(!clean)return null;
+  const id='book_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+  const book={id,title:clean,subtitle:'自訂單字書',icon:'📘',color:'from-violet-600 to-indigo-800',builtin:false,words:[],groups:['Group 1'],createdAt:Date.now()};
+  setBooks(previous=>{const next=[...previous,book];saveBooks(next);return next;});
+  setActiveBookId(id);setAiTargetBookId(id);setAiTargetGroup('Group 1');
+  setWords([]);setSelectedBankGroup('ALL');setSelectedReviewGroups(['Group 1']);setCurrentIndex(0);setIsFlipped(false);
+  setShowCreateBookModal(false);setCreateBookTitle('');return book;
+};
+const addGroupToBook=(bookId,name)=>{
+  const clean=String(name||'').trim();if(!clean){setNotice('請輸入組別名稱。');return false;}
+  const book=books.find(item=>item.id===bookId);
+  if(!book||book.builtin){setNotice('內建題庫不能直接新增組別，請先建立自訂書本。');return false;}
+  const existing=[...(book.groups||[]),...(book.words||[]).map(word=>word.group||'Group 1')];
+  if(existing.includes(clean)){setNotice('這個組別已經存在。');return false;}
+  const next=books.map(item=>item.id===bookId?{...item,groups:[...new Set([...(item.groups||[]),clean])]}:item);
+  saveBooks(next);setBooks(next);setNewGroupName('');
+  if(bookId===activeBookId)setSelectedBankGroup(clean);
+  if(bookId===aiTargetBookId)setAiTargetGroup(clean);
+  setNotice('已在「'+book.title+'」新增組別「'+clean+'」。');return true;
+};
 const normalizeAiWordList=value=>Array.isArray(value)?value.map(item=>String(item||'').trim()).filter(Boolean):typeof value==='string'?value.split(/[;,，、]/).map(item=>item.trim()).filter(Boolean):[];
 const normalizeAiCards=cards=>(Array.isArray(cards)?cards:[]).slice(0,25).map((word,index)=>({
   id:'ai_draft_'+Date.now()+'_'+index,
@@ -868,30 +894,24 @@ const gradeAiDailyAnswer=async()=>{
 const saveAiDraftsToBook=async()=>{
   const selected=aiDraftWords.filter(word=>aiSelectedIds.includes(word.id));
   if(!selected.length){setAiMessage('請至少勾選一張要收藏的卡片。');return;}
-  setAiBusy(true);setAiMessage('正在檢查重複單字並加入書庫……');
+  setAiBusy(true);setAiMessage('正在檢查重複單字並加入指定書本……');
   try{
     let coreWords=[];
     try{coreWords=await loadAllGroups();}catch(error){console.warn('核心題庫重複檢查未完成：',error);}
     const knownWords=[...coreWords,...books.flatMap(book=>Array.isArray(book.words)?book.words:[])];
     const existing=new Set(knownWords.map(word=>String(word.en||word.word||'').trim().toLowerCase()).filter(Boolean));
-    const unique=selected.filter(word=>{
-      const key=word.en.trim().toLowerCase();
-      if(existing.has(key))return false;
-      existing.add(key);return true;
-    });
+    const unique=selected.filter(word=>{const key=word.en.trim().toLowerCase();if(existing.has(key))return false;existing.add(key);return true;});
     const duplicateCount=selected.length-unique.length;
     if(!unique.length){setAiMessage('所選單字都已存在核心題庫或其他書本，沒有重複新增。');return;}
-    const aiBookId='ai_vocab_book';
-    const existingAiBook=books.find(book=>book.id===aiBookId);
-    const newWords=unique.map((word,index)=>({...word,id:'ai_'+Date.now()+'_'+index,group:'AI 生成'}));
-    const aiBook=existingAiBook||{id:aiBookId,title:'AI 單字收藏',subtitle:'由 Gemini AI 產生的詞彙卡',icon:'✦',color:'from-violet-600 to-fuchsia-800',builtin:false,words:[],createdAt:Date.now()};
-    const updatedBook={...aiBook,words:[...(aiBook.words||[]),...newWords]};
-    const nextBooks=[...books.filter(book=>book.id!==aiBookId),updatedBook];
-    saveBooks(nextBooks);setBooks(nextBooks);
-    setActiveBookId(aiBookId);setWords(updatedBook.words);setSelectedBankGroup('ALL');
-    setSelectedReviewGroups(['AI 生成']);setCurrentIndex(Math.max(0,updatedBook.words.length-newWords.length));setIsFlipped(false);
-    setMainMode('bank');
-    const message='已新增 '+newWords.length+' 個單字到「AI 單字收藏」'+(duplicateCount?'，另略過 '+duplicateCount+' 個重複單字。':'。');
+    const targetId=aiTargetBookId||'ai_vocab_book',targetGroup=String(aiTargetGroup||'Group 1').trim()||'Group 1';
+    const existingBook=books.find(book=>book.id===targetId);
+    const targetBook=existingBook||{id:targetId,title:'AI 單字收藏',subtitle:'由 Gemini AI 產生的詞彙卡',icon:'✦',color:'from-violet-600 to-fuchsia-800',builtin:false,words:[],groups:['Group 1'],createdAt:Date.now()};
+    const newWords=unique.map((word,index)=>({...word,id:'ai_'+Date.now()+'_'+index,group:targetGroup}));
+    const updatedBook={...targetBook,groups:[...new Set([...(targetBook.groups||[]),targetGroup])],words:[...(targetBook.words||[]),...newWords]};
+    const nextBooks=[...books.filter(book=>book.id!==targetId),updatedBook];
+    saveBooks(nextBooks);setBooks(nextBooks);setActiveBookId(targetId);setWords(updatedBook.words);
+    setSelectedBankGroup(targetGroup);setSelectedReviewGroups([targetGroup]);setCurrentIndex(Math.max(0,updatedBook.words.length-newWords.length));setIsFlipped(false);setMainMode('bank');
+    const message='已新增 '+newWords.length+' 個單字到「'+updatedBook.title+'」的「'+targetGroup+'」'+(duplicateCount?'，另略過 '+duplicateCount+' 個重複單字。':'。');
     setAiMessage(message);setNotice(message);
   }catch(error){setAiMessage('❌ 加入書庫失敗：'+error.message);}
   finally{setAiBusy(false);}
@@ -1020,7 +1040,9 @@ return(
 
 {mainMode==='shelf'&&(
 <div className="space-y-5 animate-fade-in">
-  <section className="flex items-end justify-between px-1"><div><p className="text-[10px] tracking-[.25em] uppercase text-violet-300 font-bold">THE COLLECTION</p><h2 className="text-2xl font-black text-white mt-1">我的書庫</h2><p className="text-xs text-slate-500 mt-1">選一本書，繼續累積你的詞彙。</p></div><span className="text-sm text-slate-500">{books.length} 冊</span></section>
+  <section className="flex items-end justify-between gap-3 px-1"><div><p className="text-[10px] tracking-[.25em] uppercase text-violet-300 font-bold">THE COLLECTION</p><h2 className="text-2xl font-black text-white mt-1">我的書庫</h2><p className="text-xs text-slate-500 mt-1">選一本書，繼續累積你的詞彙。</p></div><div className="flex items-center gap-2"><span className="text-sm text-slate-500">{books.length} 冊</span><button onClick={()=>setShowCreateBookModal(true)} className="rounded-xl bg-violet-600 hover:bg-violet-500 px-3 py-2 text-xs font-bold text-white">＋ 新增書本</button></div></section>
+   <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-3 flex flex-wrap items-center gap-2"><span className="text-xs font-semibold text-slate-300">組別管理</span><select value={bookManagerId||''} onChange={e=>setBookManagerId(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-2 text-xs text-white"><option value="">選擇自訂書本</option>{books.filter(book=>!book.builtin).map(book=><option key={book.id} value={book.id}>{book.title}</option>)}</select></section>
+   {bookManagerId&&<section className="rounded-2xl border border-violet-500/20 bg-[#111727] p-3 space-y-2"><div className="text-xs font-bold text-white">{books.find(book=>book.id===bookManagerId)?.title||'書本'}：組別</div><div className="flex flex-wrap gap-1.5">{(()=>{const book=books.find(item=>item.id===bookManagerId);return [...new Set([...(book?.groups||[]),...(book?.words||[]).map(word=>word.group||'Group 1')])].map(group=><span key={group} className="rounded-lg bg-white/[.06] px-2.5 py-1.5 text-[11px] text-slate-200">{group}</span>);})()}</div><div className="flex gap-2"><input value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} placeholder="輸入新組別名稱" className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-white"/><button onClick={()=>addGroupToBook(bookManagerId,newGroupName)} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white">＋ 新增組別</button></div></section>
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
   {books.map((book,index)=>{
     const count=book.id===BUILTIN_BOOK_ID?4500:(book.words||[]).length;
@@ -1125,6 +1147,7 @@ return(
   {aiDraftWords.length>0&&(aiTab==='vocabulary'||aiTab==='image')&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
       <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">候選字卡（加入前請檢查）</h3><p className="text-[10px] text-slate-500 mt-1">已勾選 {aiSelectedIds.length} / {aiDraftWords.length} 張</p></div><button onClick={()=>setAiSelectedIds(aiDraftWords.map(word=>word.id))} className="text-[10px] text-violet-300">全選</button></div>
+       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-violet-500/20 bg-violet-500/[.06] p-3"><label className="block text-[11px] font-semibold text-slate-300">加入哪一本書<select value={aiTargetBookId} onChange={e=>{if(e.target.value==='__create__'){setShowCreateBookModal(true);return;}setAiTargetBookId(e.target.value);const book=books.find(item=>item.id===e.target.value);const groups=book?[...new Set([...(book.groups||[]),...(book.words||[]).map(word=>word.group||'Group 1')])]:['Group 1'];setAiTargetGroup(groups[0]||'Group 1');}} className="mt-1.5 w-full rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-2 text-xs text-white"><option value="ai_vocab_book">AI 單字收藏（尚未建立時會自動建立）</option>{books.filter(book=>!book.builtin&&book.id!=='ai_vocab_book').map(book=><option key={book.id} value={book.id}>{book.title}</option>)}<option value="__create__">＋ 新增一本書……</option></select></label><label className="block text-[11px] font-semibold text-slate-300">加入哪一組<select value={aiTargetGroup} onChange={e=>setAiTargetGroup(e.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-2 text-xs text-white">{(()=>{const book=books.find(item=>item.id===aiTargetBookId);return [...new Set([...(book?.groups||[]),...(book?.words||[]).map(word=>word.group||'Group 1'),'Group 1'])].map(group=><option key={group} value={group}>{group}</option>);})()}</select></label></div>
       <div className="space-y-2">
         {aiDraftWords.map(word=><label key={word.id} className="flex items-start gap-3 rounded-xl border border-white/[.07] bg-[#0d1321] p-3 cursor-pointer">
           <input type="checkbox" checked={aiSelectedIds.includes(word.id)} onChange={e=>setAiSelectedIds(previous=>e.target.checked?[...previous,word.id]:previous.filter(id=>id!==word.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0" />
@@ -1139,7 +1162,7 @@ return(
           </span>
         </label>)}
       </div>
-      <button disabled={aiBusy||!aiSelectedIds.length} onClick={saveAiDraftsToBook} className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'正在加入……':'加入「AI 單字收藏」並檢查重複'}</button>
+      <button disabled={aiBusy||!aiSelectedIds.length} onClick={saveAiDraftsToBook} className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'正在加入……':'加入所選書本／組別並檢查重複'}</button>
       <p className="text-[10px] leading-relaxed text-slate-500">加入後會成為原本書庫中的一本書，可直接使用既有翻卡、評級、星號與複習紀錄；學習資料仍保存在本機。</p>
     </section>
   )}
@@ -1336,7 +1359,7 @@ return(
 <div className="bg-[#131825] rounded-2xl p-12 border border-gray-800 text-center my-8 text-gray-400 text-xs">此篩選條件下沒有找到任何單字卡。</div>  
 ):(  
 <>  
-<div className="relative w-full h-96 perspective-1000 cursor-pointer mb-6 group" onClick={toggleFlip}>  
+<div className="relative w-full h-[min(68vh,720px)] min-h-[520px] perspective-1000 cursor-pointer mb-6 group" onClick={toggleFlip>  
 <div className={`w-full h-full duration-500 transform-style-3d relative transition-transform ${isFlipped?'rotate-y-180':''}`}>  
   
 <div className="absolute inset-0 w-full h-full backface-hidden bg-[#131825] rounded-2xl p-6 border border-gray-800 shadow-xl flex flex-col justify-between">  
@@ -1397,6 +1420,7 @@ return(
   <button onClick={()=>{setMainMode('ai');setAiMessage('');}} className={"rounded-xl py-2.5 flex flex-col items-center gap-1 transition "+(pageKey==='ai'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-lg leading-none">✦</span><span className="text-[10px] font-bold">AI</span></button>
 </nav>
 
+{showCreateBookModal&&<div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onClick={()=>setShowCreateBookModal(false)}><div className="w-full max-w-sm rounded-2xl border border-violet-500/30 bg-[#131825] p-5 shadow-2xl" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between mb-4"><h3 className="text-base font-bold text-white">新增自訂書本</h3><button onClick={()=>setShowCreateBookModal(false)} className="text-slate-400">✕</button></div><label className="block text-xs font-semibold text-slate-300">書本名稱<input autoFocus value={createBookTitle} onChange={e=>setCreateBookTitle(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&createBookTitle.trim())createCustomBook(createBookTitle);}} placeholder="例如：英文閱讀單字" className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 text-sm text-white outline-none focus:border-violet-500"/></label><p className="mt-2 text-[10px] text-slate-500">建立後會自動建立 Group 1，可再自行新增其他組別。</p><div className="mt-4 flex gap-2"><button onClick={()=>setShowCreateBookModal(false)} className="flex-1 rounded-xl border border-gray-700 py-2.5 text-xs text-slate-300">取消</button><button disabled={!createBookTitle.trim()} onClick={()=>createCustomBook(createBookTitle)} className="flex-1 rounded-xl bg-violet-600 py-2.5 text-xs font-bold text-white disabled:opacity-40">建立書本</button></div></div></div>}
 {showHelpModal&&(  
 <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={()=>setShowHelpModal(false)}>  
 <div className="bg-[#131825] border border-gray-800 rounded-2xl p-6 max-w-sm w-full shadow-2xl text-left" onClick={e=>e.stopPropagation()}>  
