@@ -24,6 +24,38 @@ body{background:#090d18;color:#f3f4f6;-webkit-tap-highlight-color:transparent;fo
 <script type="text/babel">  
 const{useState,useEffect,useRef}=React;
 
+const DEFAULT_WORDS=[  
+{id:4151,en:"sore",pos:"adj.",zh:"疼痛的",ex:"Poor girl! It must be extreme sore. Be brave!<br>可憐的女孩，一定很痛吧。勇敢一點喔。",root:"古英語 sār（受傷痛楚）",mem:"諧音「瘦兒」：太過瘦弱的孩子跌倒容易感到疼痛。",group:"Group 84"},  
+{id:4152,en:"sorrow",pos:"n./v.",zh:"悲傷",ex:"I don't know how to throw away my sorrow; maybe I just keep thinking too much.<br>我不知道如何拋棄我的煩惱，或許我只是想太多。",root:"原始日耳曼語 sorgō（憂慮受創）",mem:"sor (sore 痛) + row (划船)：獨自在寒風中划船，心中充滿悲傷。",group:"Group 84"},  
+{id:4153,en:"sorrowful",pos:"adj.",zh:"悲傷的",ex:"Nobody can understand my sorrowful feeling.<br>沒人能了解我的悲傷的心情。",root:"sorrow (悲傷) + -ful (充滿…的)",mem:"心中充滿了 sorrow（悲傷），神情自然很悲傷的。",group:"Group 84"}  
+];  
+  
+const LEARNING_STORAGE_KEY="vocab_learning_records_v1";
+const DAILY_ACTIVITY_KEY="vocab_daily_activity_v1";
+const localDayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+const loadDailyActivity=()=>{try{return JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};}catch{return {};}};
+const BOOKS_STORAGE_KEY="vocab_bookshelf_v1";
+const BUILTIN_BOOK_ID="core4500";
+const BUILTIN_BOOK={id:BUILTIN_BOOK_ID,title:"核心 4500 單字",subtitle:"",icon:"A–Z",color:"from-indigo-600 to-blue-800",builtin:true,createdAt:0};
+const ALLPLUS_BOOK={id:"allplus",title:"All+ 雜誌",subtitle:"",icon:"ALL+",color:"from-amber-500 to-orange-700",builtin:true,managed:true,words:[],createdAt:0};
+const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id):[];return [BUILTIN_BOOK,ALLPLUS_BOOK,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
+const saveBooks=books=>{try{localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(books.filter(b=>b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id)));}catch(e){console.error("儲存書櫃失敗",e);}};
+const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,lastReviewedAt:null};
+const MASTERY_BASE_SCORE={red:10,yellow:35,green:62,blue:88};
+const clampScore=value=>Math.max(0,Math.min(100,Math.round(value)));
+// 升級門檻高於降級門檻，避免分數在邊界附近反覆跳級。
+const resolveMastery=(score,current)=>{
+  const up={red:32,yellow:60,green:87,blue:101};
+  const down={red:-1,yellow:18,green:46,blue:73};
+  let level=current||'red';
+  const order=['red','yellow','green','blue'];
+  while(order.indexOf(level)<3&&score>=up[level])level=order[order.indexOf(level)+1];
+  while(order.indexOf(level)>0&&score<down[level])level=order[order.indexOf(level)-1];
+  return level;
+};
+const shuffleArray=items=>{const result=[...items];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}return result;};
+const loadLearningRecords=()=>{try{const raw=localStorage.getItem(LEARNING_STORAGE_KEY);const records=raw?JSON.parse(raw)||{}:{};let migrated=false;Object.keys(records).forEach(key=>{if(!key.includes("::")){records[`${BUILTIN_BOOK_ID}::${key}`]=records[key];delete records[key];migrated=true;}});if(migrated)localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(records));return records;}catch(e){console.error("讀取學習紀錄失敗：",e);return{};}};
+const saveLearningRecords=records=>{try{localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(records));}catch(e){console.error("儲存學習紀錄失敗：",e);}};
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyD0776TTrzRkHOI-uJVnWIViy1_D1wvYkA",
   authDomain: "vocab-app-2c4ae.firebaseapp.com",
@@ -123,40 +155,6 @@ const scheduleCloudSync = () => {
     catch (error) { console.error('雲端同步失敗：', error); window.dispatchEvent(new CustomEvent('vocab-cloud-sync-status', {detail:'同步失敗：' + (error.message || '請稍後重試')})); }
   }, 1200);
 };
-  
-  
-const DEFAULT_WORDS=[  
-{id:4151,en:"sore",pos:"adj.",zh:"疼痛的",ex:"Poor girl! It must be extreme sore. Be brave!<br>可憐的女孩，一定很痛吧。勇敢一點喔。",root:"古英語 sār（受傷痛楚）",mem:"諧音「瘦兒」：太過瘦弱的孩子跌倒容易感到疼痛。",group:"Group 84"},  
-{id:4152,en:"sorrow",pos:"n./v.",zh:"悲傷",ex:"I don't know how to throw away my sorrow; maybe I just keep thinking too much.<br>我不知道如何拋棄我的煩惱，或許我只是想太多。",root:"原始日耳曼語 sorgō（憂慮受創）",mem:"sor (sore 痛) + row (划船)：獨自在寒風中划船，心中充滿悲傷。",group:"Group 84"},  
-{id:4153,en:"sorrowful",pos:"adj.",zh:"悲傷的",ex:"Nobody can understand my sorrowful feeling.<br>沒人能了解我的悲傷的心情。",root:"sorrow (悲傷) + -ful (充滿…的)",mem:"心中充滿了 sorrow（悲傷），神情自然很悲傷的。",group:"Group 84"}  
-];  
-  
-const LEARNING_STORAGE_KEY="vocab_learning_records_v1";
-const DAILY_ACTIVITY_KEY="vocab_daily_activity_v1";
-const localDayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
-const loadDailyActivity=()=>{try{return JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};}catch{return {};}};
-const BOOKS_STORAGE_KEY="vocab_bookshelf_v1";
-const BUILTIN_BOOK_ID="core4500";
-const BUILTIN_BOOK={id:BUILTIN_BOOK_ID,title:"核心 4500 單字",subtitle:"",icon:"A–Z",color:"from-indigo-600 to-blue-800",builtin:true,createdAt:0};
-const ALLPLUS_BOOK={id:"allplus",title:"All+ 雜誌",subtitle:"",icon:"ALL+",color:"from-amber-500 to-orange-700",builtin:true,managed:true,words:[],createdAt:0};
-const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id):[];return [BUILTIN_BOOK,ALLPLUS_BOOK,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
-const saveBooks=books=>{try{localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(books.filter(b=>b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id)));}catch(e){console.error("儲存書櫃失敗",e);}};
-const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,lastReviewedAt:null};
-const MASTERY_BASE_SCORE={red:10,yellow:35,green:62,blue:88};
-const clampScore=value=>Math.max(0,Math.min(100,Math.round(value)));
-// 升級門檻高於降級門檻，避免分數在邊界附近反覆跳級。
-const resolveMastery=(score,current)=>{
-  const up={red:32,yellow:60,green:87,blue:101};
-  const down={red:-1,yellow:18,green:46,blue:73};
-  let level=current||'red';
-  const order=['red','yellow','green','blue'];
-  while(order.indexOf(level)<3&&score>=up[level])level=order[order.indexOf(level)+1];
-  while(order.indexOf(level)>0&&score<down[level])level=order[order.indexOf(level)-1];
-  return level;
-};
-const shuffleArray=items=>{const result=[...items];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}return result;};
-const loadLearningRecords=()=>{try{const raw=localStorage.getItem(LEARNING_STORAGE_KEY);const records=raw?JSON.parse(raw)||{}:{};let migrated=false;Object.keys(records).forEach(key=>{if(!key.includes("::")){records[`${BUILTIN_BOOK_ID}::${key}`]=records[key];delete records[key];migrated=true;}});if(migrated)localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(records));return records;}catch(e){console.error("讀取學習紀錄失敗：",e);return{};}};
-const saveLearningRecords=records=>{try{localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(records));}catch(e){console.error("儲存學習紀錄失敗：",e);}};
 const normalizeLearningRecord=record=>({...EMPTY_LEARNING_RECORD,...(record||{})});
 const buildLearningState=records=>{const starred={},mastery={},lastReviewedAt={},stats={red:0,yellow:0,green:0,blue:0};Object.entries(records).forEach(([id,raw])=>{const r=normalizeLearningRecord(raw);if(r.yellowStar||r.blueStar)starred[id]={yellow:!!r.yellowStar,blue:!!r.blueStar};if(r.mastery)mastery[id]=r.mastery;if(r.lastReviewedAt)lastReviewedAt[id]=r.lastReviewedAt;stats.red+=Number(r.red)||0;stats.yellow+=Number(r.yellow)||0;stats.green+=Number(r.green)||0;stats.blue+=Number(r.blue)||0;});return{starred,mastery,lastReviewedAt,stats};};
 // 以歷史掌握度、近期錯誤、複習間隔及短期冷卻共同計算下一張卡的權重。
