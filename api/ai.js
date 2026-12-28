@@ -72,11 +72,32 @@ function buildRequest(action, body) {
     const question = String(body.question || "").slice(0, 1200);
     const answer = String(body.answer || "").slice(0, 2000);
     const direction = body.direction === "en-zh" ? "en-zh" : "zh-en";
+    const allowedModes = new Set(["revise", "model", "essay"]);
+    const modes = Array.isArray(body.modes)
+      ? [...new Set(body.modes.filter((mode) => allowedModes.has(mode)))]
+      : ["revise"];
     if (!question || !answer.trim()) throw new Error("題目或作答不可空白。");
+    if (!modes.length) throw new Error("請至少選擇一種翻譯分析模式。");
     systemInstruction =
-      "你是嚴謹但鼓勵學生的英語翻譯教師。請根據語意、文法、用字、自然度評閱，不要只因為與參考答案不同就扣分；同義且正確的翻譯應給高分。以繁體中文提供回饋。輸出 JSON：{score:0到100的整數, reference:參考翻譯, naturalVersion:更自然的版本, strengths:[值得保留的地方], corrections:[{original:學生原句片段, suggestion:建議修改, reason:原因}], explanation:整體評語, grammarPoints:[文法重點]}。";
-    parts.push({ text: "翻譯方向：" + direction + "\n題目：" + question + "\n學生作答：" + answer + "\n請評分並說明。" });
-    maxOutputTokens = 1200;
+      "你是嚴謹、精確的高中英語翻譯與寫作教師。請使用繁體中文分析，並依照要求的 modes 只輸出對應欄位；未選擇的欄位必須設為 null。不可把華麗但不自然的句子當成高分，也不可為了追求簡潔而遺漏原文重要資訊。\n" +
+      "輸出必須是 JSON 物件，格式如下：{studentReview: null 或 {score:0到100整數, reference:忠實參考譯文, naturalVersion:修正後自然譯文, strengths:[優點], corrections:[{original:原句片段,suggestion:建議修改,reason:原因}], explanation:整體評語, grammarPoints:[文法重點]}, idealTranslation: null 或 {translation:最精簡、道地、忠實且能拿滿分的譯文, whyConcise:說明為何此寫法精煉自然且資訊完整, keyPhrases:[值得學習的關鍵表達]}, highScoreWriting: null 或 {translation:較有層次、適合高中學測高分表達的譯文, explanation:整體寫法特色, vocabulary:[{item:用字或片語,meaning:中文意思,usage:此處使用理由}], sentencePatterns:[{pattern:句型,meaning:功能或語意,example:可套用的例句}], notes:使用時應注意的地方}}。陣列沒有內容時回傳空陣列，不可省略欄位。\n" +
+      "studentReview：公平評分語意、文法、用字與自然度；同義且正確的譯文應給高分，不可只因與你的參考答案不同就扣分。\n" +
+      "idealTranslation：提供最簡潔、自然、忠實、文法正確且完整涵蓋原意的滿分版本；避免不必要的艱深字。\n" +
+      "highScoreWriting：提供較有層次的高分學測表達，解釋值得借用的高品質字詞、搭配詞與句型。若中翻英，著重能用於高中英文作文的表達；若英翻中，譯文仍須自然，並分析原英文值得學習的用字與句型，不要硬把中文譯文改成英文作文。";
+    parts.push({ text: "翻譯方向：" + direction + "\n題目：" + question + "\n學生作答：" + answer + "\n指定模式：" + modes.join(", ") + "\n請只產生已選擇的分析，未選擇的欄位設為 null。" });
+    maxOutputTokens = 2800;
+  } else if (action === "daily-phrases") {
+    const level = String(body.level || "高中程度").slice(0, 80);
+    systemInstruction =
+      "你是嚴謹的高中英語片語教師。請每天提供 5 至 6 個值得學習的英文片語，優先挑選外型相似、容易看錯或混淆的片語，最好形成 2 至 3 組比較；若找不到自然且可靠的相似組合，就改提供實用且常見的高中／學測片語。每個片語必須是真實、自然的英文用法，不可為湊數而捏造。使用繁體中文解釋差異。輸出 JSON：{items:[{phrase:英文片語,meaning:繁體中文意思,example:自然英文例句及中文翻譯以 <br> 分隔,similarTo:外型或用法相似的另一個片語或空字串,difference:兩者差異與辨析重點,group:比較組別名稱或空字串}]}。所有欄位皆須存在；無比較對象時 similarTo、difference、group 輸出空字串。";
+    parts.push({ text: "請產生今日片語組合。程度：" + level + "。優先外型相近、可比較辨析的片語，總數 5 至 6 個。" });
+    maxOutputTokens = 1800;
+  } else if (action === "daily-root") {
+    const level = String(body.level || "高中程度").slice(0, 80);
+    systemInstruction =
+      "你是重視語源正確性的英語字根教學教師。請挑選一個適合高中生的常見英文詞根、字首或字尾，並提供 5 至 7 個真正包含該詞素、且語源關係可靠的英文單字。不要把只有拼字相似、實際詞源無關的字硬湊在一起；若有歷史音變或字形變體，請明確說明。輸出繁體中文 JSON：{root:詞素本身,rootMeaning:核心意思,origin:來源語言或字源說明,explanation:如何從核心意思理解衍生字,words:[{en:英文單字原形,pos:詞性,zh:繁體中文意思,example:英文例句<br>繁體中文翻譯,note:此字如何承接該詞素的意思}]}。欄位皆須存在，沒有可靠資料時不可猜測。";
+    parts.push({ text: "請產生今日字根教學。程度：" + level + "。挑選一個能連結多個常見單字、且詞源關係可靠的詞素。" });
+    maxOutputTokens = 2200;
   } else {
     throw new Error("不支援的 AI 功能。");
   }
@@ -85,7 +106,7 @@ function buildRequest(action, body) {
     systemInstruction: { parts: [{ text: systemInstruction }] },
     contents: [{ role: "user", parts }],
     generationConfig: {
-      temperature: action === "translation-grade" ? 0.2 : 0.35,
+      temperature: action === "translation-grade" || action === "daily-root" ? 0.2 : 0.35,
       maxOutputTokens,
       responseMimeType: "application/json"
     }
