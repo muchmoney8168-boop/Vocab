@@ -253,8 +253,9 @@ useEffect(() => {
       setBooks([BUILTIN_BOOK, ALLPLUS_BOOK, ...(Array.isArray(customBooks) ? customBooks : [])]);
       setAiTranslationHistory(parseCloudValue(merged['vocab_ai_translation_history_v1'], []));
       const challenge = parseCloudValue(merged['vocab_ai_daily_translation_v1'], null);
-      setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
-      const dailyPhrases = parseCloudValue(merged[DAILY_PHRASES_KEY], null);
+setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
+      setAiTranslationModes(challenge?.modes||['revise']);
+      const dailyPhrases= parseCloudValue(merged[DAILY_PHRASES_KEY], null);
       setAiDailyPhrases(dailyPhrases);
       setAiPhraseSelectedIds((dailyPhrases?.items || []).map(item => item.id));
       const dailyRoot = parseCloudValue(merged[DAILY_ROOT_KEY], null);
@@ -302,7 +303,7 @@ const[aiTranslationDirection,setAiTranslationDirection]=useState('zh-en');
 const[aiDailyChallenge,setAiDailyChallenge]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')}catch{return null}});
 const[aiTranslationAnswer,setAiTranslationAnswer]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')?.answer||''}catch{return ''}});
 const[aiTranslationHistory,setAiTranslationHistory]=useState(()=>{try{const value=JSON.parse(localStorage.getItem('vocab_ai_translation_history_v1')||'[]');return Array.isArray(value)?value:[]}catch{return []}});
-const[aiTranslationModes,setAiTranslationModes]=useState(['revise']);
+const[aiTranslationModes,setAiTranslationModes]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')?.modes||['revise']}catch{return ['revise']}});
 const[showTranslationFavorites,setShowTranslationFavorites]=useState(false);
 const[aiDailyPhrases,setAiDailyPhrases]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')}catch{return null}});
 const[aiPhraseSelectedIds,setAiPhraseSelectedIds]=useState(()=>{try{return (JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')?.items||[]).map(item=>item.id)}catch{return []}});
@@ -981,7 +982,7 @@ const gradeAiDailyAnswer=async()=>{
   try{
 if(!aiTranslationModes.length){setAiMessage('請至少勾選一種分析模式。');return;}
 const grade=await callGeminiApi({action:'translation-grade',direction:aiDailyChallenge.direction,question:aiDailyChallenge.question,answer:aiTranslationAnswer,modes:aiTranslationModes});
-const record={...aiDailyChallenge,id:aiDailyChallenge.id||'translation_'+Date.now(),answer:aiTranslationAnswer,grade,gradedAt:Date.now()};
+const record={...aiDailyChallenge,id:aiDailyChallenge.id||'translation_'+Date.now(),answer:aiTranslationAnswer,modes:[...aiTranslationModes],grade,gradedAt:Date.now()};
     setAiDailyChallenge(record);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(record));
     setAiTranslationHistory(previous=>{
 const recordKey=String(record.id||record.gradedAt);
@@ -1016,7 +1017,7 @@ const matchIndex=nextWords.findIndex(old=>String(old.en||old.word||'').trim().to
         keptCount++;
         if(aiDuplicatePolicy==='replace'){
           const old=nextWords[matchIndex];
-          nextWords=nextWords.filter(item=>String(item.en||item.word||'').trim().toLowerCase()!==key);
+nextWords=nextWords.filter(item=>!(String(item.en||item.word||'').trim().toLowerCase()===key&&(item.cardType==='phrase'?'phrase':'word')===(word.cardType==='phrase'?'phrase':'word')));
           nextWords.push({...word,id:old.id,group:targetGroup});replacedCount++;
         }
         return;
