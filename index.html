@@ -891,7 +891,7 @@ const normalizeAiWordList=value=>Array.isArray(value)?value.map(item=>String(ite
 const normalizeAiCards=cards=>(Array.isArray(cards)?cards:[]).slice(0,25).map((word,index)=>({
   id:'ai_draft_'+Date.now()+'_'+index,
   en:String(word.en||word.word||'').trim(),
-  cardType:word.cardType==='phrase'?'phrase':'word',
+cardType:word.cardType==='phrase'||/\\s/.test(String(word.en||word.word||'').trim())?'phrase':'word',
   pos:String(word.pos||'').trim(),
   phonetic:String(word.phonetic||word.ipa||'').trim(),
   zh:String(word.zh||word.meaning||'').trim(),
@@ -1469,7 +1469,7 @@ return(
       <div className="space-y-2">
         {aiDraftWords.map(word=><label key={word.id} className="flex items-start gap-3 rounded-xl border border-white/[.07] bg-[#0d1321] p-3 cursor-pointer">
           <input type="checkbox" checked={aiSelectedIds.includes(word.id)} onChange={e=>setAiSelectedIds(previous=>e.target.checked?[...previous,word.id]:previous.filter(id=>id!==word.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0" />
-          <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline gap-x-2"><span className="text-sm font-bold text-white">{word.en}</span>{word.phonetic&&<span className="text-[10px] text-violet-300">{word.phonetic}</span>}{word.pos&&<span className="text-[10px] text-slate-500 italic">{word.pos}</span>}</span>
+          <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline gap-x-2"><span className="text-sm font-bold text-white">{word.en}</span>{word.cardType==='phrase'&&<span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-bold text-violet-300">片語</span>}{word.phonetic&&<span className="text-[10px] text-violet-300">{word.phonetic}</span>}{word.pos&&<span className="text-[10px] text-slate-500 italic">{word.pos}</span>}</span>
             <span className="mt-1 block text-xs text-emerald-300">{word.zh}</span>
             {word.ex&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-400">{word.ex.replace(/<br\s*\/?>/gi,' / ')}</span>}
             {word.root&&<span className="mt-1 block text-[10px] text-slate-500">字源：{word.root}</span>}
