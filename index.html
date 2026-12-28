@@ -1163,6 +1163,7 @@ const renderCardHeader=()=>(
 <div className="flex justify-between items-center gap-2">
 <div className="flex items-center gap-2 min-w-0">
 <span className="text-xs text-gray-500 font-mono shrink-0">#{currentWord.id||"N/A"}{mainMode==='review_active'&&crossBookQuiz&&currentWord.__bookTitle?` · ${currentWord.__bookTitle}`:''}</span>
+{currentWord.cardType==='phrase'&&<span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-bold text-violet-300">片語</span>}
 {masteryBadge?<span title={`此字卡熟練度：${masteryBadge.label}`} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] sm:text-xs font-bold whitespace-nowrap ${masteryBadge.classes}`}>{masteryBadge.dot} {masteryBadge.label}</span>:<span title="尚未評定此字卡熟練度" className="inline-flex items-center rounded-full border border-gray-700 bg-gray-900/70 px-2 py-1 text-[10px] text-gray-500 whitespace-nowrap">⚪ 未評定</span>}
 </div>
 <div className="flex items-center gap-1.5 shrink-0">  
@@ -1463,12 +1464,7 @@ return(
   {aiDraftWords.length>0&&(aiTab==='vocabulary'||aiTab==='image')&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
       <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">候選字卡（加入前請檢查）</h3><p className="text-[10px] text-slate-500 mt-1">已勾選 {aiSelectedIds.length} / {aiDraftWords.length} 張</p></div><button onClick={()=>setAiSelectedIds(aiDraftWords.map(word=>word.id))} className="text-[10px] text-violet-300">全選</button></div>
-       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl border border-violet-500/20 bg-violet-500/[.06] p-3">
-          <label className="block text-[11px] font-semibold text-slate-300">加入哪一本書<select value={aiTargetBookId} onChange={e=>{if(e.target.value==='__create__'){setShowCreateBookModal(true);return;}setAiTargetBookId(e.target.value);const book=books.find(item=>item.id===e.target.value);const groups=book?[...new Set([...(book.groups||[]),...(book.words||[]).map(word=>word.group||'Group 1')])]:['Group 1'];setAiTargetGroup(groups[0]||'Group 1');}} className="mt-1.5 w-full rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-2 text-xs text-white"><option value="ai_vocab_book">AI 單字收藏（尚未建立時會自動建立）</option>{books.filter(book=>!book.builtin&&!book.managed&&book.id!=='ai_vocab_book').map(book=><option key={book.id} value={book.id}>{book.title}</option>)}<option value="__create__">＋ 新增一本書……</option></select></label>
-          <label className="block text-[11px] font-semibold text-slate-300">加入哪一組<select value={aiTargetGroup} onChange={e=>setAiTargetGroup(e.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-2 text-xs text-white">{(()=>{const book=books.find(item=>item.id===aiTargetBookId);return [...new Set([...(book?.groups||[]),...(book?.words||[]).map(word=>word.group||'Group 1'),'Group 1'])].map(group=><option key={group} value={group}>{group}</option>);})()}</select></label>
-          <label className="block text-[11px] font-semibold text-slate-300">遇到同名單字時<select value={aiDuplicatePolicy} onChange={e=>setAiDuplicatePolicy(e.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-2 text-xs text-white"><option value="keep">保留舊卡，不新增重複</option><option value="replace">取代舊卡內容</option></select></label>
-          <p className="sm:col-span-3 text-[10px] leading-relaxed text-slate-500">重複比對範圍是所選書本；取代時會保留原卡 ID，因此既有熟練度、星號與複習紀錄不會消失。其他書本的同名單字不受影響。</p>
-        </div>
+<div>{renderAiTargetSettings()}<p className="mt-2 text-[10px] leading-relaxed text-slate-500">重複比對範圍是所選書本；取代時會保留原卡 ID，因此既有熟練度、星號與複習紀錄不會消失。</p></div>
       <div className="space-y-2">
         {aiDraftWords.map(word=><label key={word.id} className="flex items-start gap-3 rounded-xl border border-white/[.07] bg-[#0d1321] p-3 cursor-pointer">
           <input type="checkbox" checked={aiSelectedIds.includes(word.id)} onChange={e=>setAiSelectedIds(previous=>e.target.checked?[...previous,word.id]:previous.filter(id=>id!==word.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0" />
@@ -1514,10 +1510,15 @@ return(
     <div className="flex gap-2"><input value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addGroupToBook(activeBookId,newGroupName);}} placeholder="在這本書新增組別名稱" className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-white"/><button type="button" onClick={()=>addGroupToBook(activeBookId,newGroupName)} className="shrink-0 rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white">＋ 新增組別</button></div>
   </div>
 )}
-<div className="flex items-center gap-2">  
-<span className="text-xs text-gray-400 font-medium">篩選星星：</span>  
-<button onClick={()=>{setBankStarFilter(prev=>({...prev,yellow:!prev.yellow}));setCurrentIndex(0)}} className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all ${bankStarFilter.yellow?'bg-amber-500/20 text-amber-300 border-amber-500/60 shadow-sm':'bg-gray-900/60 text-gray-500 border-gray-800 hover:text-gray-300'}`}>★ 黃星星</button>  
-<button onClick={()=>{setBankStarFilter(prev=>({...prev,blue:!prev.blue}));setCurrentIndex(0)}} className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all ${bankStarFilter.blue?'bg-blue-500/20 text-blue-300 border-blue-500/60 shadow-sm':'bg-gray-900/60 text-gray-500 border-gray-800 hover:text-gray-300'}`}>★ 藍星星</button>  
+<div className="flex items-center gap-2">
+<span className="text-xs text-gray-400 font-medium">篩選星星：</span>
+<button onClick={()=>{setBankStarFilter(prev=>({...prev,yellow:!prev.yellow}));setCurrentIndex(0)}} className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all ${bankStarFilter.yellow?'bg-amber-500/20 text-amber-300 border-amber-500/60 shadow-sm':'bg-gray-900/60 text-gray-500 border-gray-800 hover:text-gray-300'}`}>★ 黃星星</button>
+<button onClick={()=>{setBankStarFilter(prev=>({...prev,blue:!prev.blue}));setCurrentIndex(0)}} className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all ${bankStarFilter.blue?'bg-blue-500/20 text-blue-300 border-blue-500/60 shadow-sm':'bg-gray-900/60 text-gray-500 border-gray-800 hover:text-gray-300'}`}>★ 藍星星</button>
+</div>
+<div className="flex flex-wrap items-center gap-3">
+<span className="text-xs text-gray-400 font-medium">卡片類型：</span>
+<label className="flex items-center gap-1.5 text-xs text-slate-300"><input type="checkbox" checked={bankCardTypeFilter.word} onChange={e=>{setBankCardTypeFilter(prev=>({...prev,word:e.target.checked}));setCurrentIndex(0);}} className="rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>單字</label>
+<label className="flex items-center gap-1.5 text-xs text-slate-300"><input type="checkbox" checked={bankCardTypeFilter.phrase} onChange={e=>{setBankCardTypeFilter(prev=>({...prev,phrase:e.target.checked}));setCurrentIndex(0);}} className="rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>片語</label>
 </div>
 {mainMode==='bank'&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-800 bg-gray-950/50 px-3 py-2"><span className="text-[11px] text-gray-400">顯示方式</span><div className="flex gap-1"><button type="button" onClick={()=>setBankViewMode('card')} className={'rounded-lg px-3 py-1.5 text-[11px] font-bold '+(bankViewMode==='card'?'bg-violet-600 text-white':'bg-gray-800 text-gray-300')}>字卡模式</button><button type="button" onClick={()=>setBankViewMode('list')} className={'rounded-lg px-3 py-1.5 text-[11px] font-bold '+(bankViewMode==='list'?'bg-violet-600 text-white':'bg-gray-800 text-gray-300')}>單字清單</button></div></div>}
 </div>  
@@ -1683,7 +1684,7 @@ return(
   
 {mainMode==='bank'&&bankViewMode==='list'&&(
   <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-3 sm:p-4 mb-5 space-y-2">
-    <div className="flex items-center justify-between gap-3 px-1"><div><h3 className="text-sm font-bold text-white">單字清單</h3><p className="text-[10px] text-slate-500 mt-1">{activeBook.title} · {selectedBankGroup==='ALL'?'全部組別':selectedBankGroup} · {bankFilteredWords.length} 個單字</p></div><span className="text-[10px] text-violet-300">一行一字</span></div>
+    <div className="flex items-center justify-between gap-3 px-1"><div><h3 className="text-sm font-bold text-white">單字清單</h3><p className="text-[10px] text-slate-500 mt-1">{activeBook.title} · {selectedBankGroup==='ALL'?'全部組別':selectedBankGroup} · {bankFilteredWords.length} 張卡片</p></div><span className="text-[10px] text-violet-300">一行一字</span></div>
     {!(activeBook.builtin||activeBook.managed)&&<p className="px-1 text-[10px] text-slate-500">可用 ↑↓ 調整同組順序、選擇目的組別搬移，或刪除字卡。變更會立即儲存。</p>}
     {(activeBook.builtin||activeBook.managed)&&<p className="px-1 text-[10px] text-amber-300/80">內建題庫僅供檢視；排序、搬移與刪除功能開放於自訂書本。</p>}
     <div className="divide-y divide-white/[.06] rounded-xl border border-white/[.06] bg-[#0c1220]">
@@ -1693,8 +1694,9 @@ return(
         const groupWords=(activeBook.words||[]).filter(item=>(item.group||'Group 1')===group);
         const groupIndex=groupWords.findIndex(item=>String(item.id)===String(word.id));
         return <div key={String(word.id)} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-          <span className="min-w-0 flex-1 text-sm font-semibold text-white">{word.en||word.word}</span>
-          <span className="shrink-0 rounded-md bg-white/[.05] px-2 py-1 text-[10px] text-slate-400">{group}</span>
+<span className="min-w-0 flex-1 text-sm font-semibold text-white">{word.en||word.word}</span>
+{word.cardType==='phrase'&&<span className="shrink-0 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-bold text-violet-300">片語</span>}
+<span className="shrink-0 rounded-md bg-white/[.05] px-2 py-1 text-[10px] text-slate-400">{group}</span>
           {editable&&<div className="flex items-center gap-1">
             <button type="button" disabled={groupIndex<=0} onClick={()=>moveCustomWordWithinGroup(word.id,-1)} title="同組上移" className="h-7 w-7 rounded-md border border-gray-700 text-xs text-slate-200 disabled:opacity-25">↑</button>
             <button type="button" disabled={groupIndex<0||groupIndex>=groupWords.length-1} onClick={()=>moveCustomWordWithinGroup(word.id,1)} title="同組下移" className="h-7 w-7 rounded-md border border-gray-700 text-xs text-slate-200 disabled:opacity-25">↓</button>
@@ -1719,7 +1721,7 @@ return(
 {renderCardHeader()}  
 <div className="flex flex-col items-center justify-center text-center my-auto">  
 <span className="text-xs text-indigo-400 font-mono mb-1.5 bg-indigo-950/60 px-2.5 py-0.5 rounded-full border border-indigo-800/50">{currentWord.group||"Group 84"}</span>  
-<h2 className="text-5xl font-extrabold text-white tracking-wide mb-3">{currentWord.en||currentWord.word}</h2>  
+<h2 className={`font-extrabold text-white tracking-wide mb-3 ${currentWord.cardType==='phrase'?'text-4xl':'text-5xl'}`}>{currentWord.en||currentWord.word}</h2>
 {currentWord.pos&&<span className="text-indigo-400 text-sm italic font-medium bg-indigo-950/40 px-3 py-1 rounded-full border border-indigo-800/50">{currentWord.pos}</span>}  
 </div>  
 <div className="text-center text-gray-500 text-xs flex items-center justify-center gap-1">💡 點擊卡片翻轉查看解釋</div>  
