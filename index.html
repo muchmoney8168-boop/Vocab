@@ -1057,7 +1057,7 @@ cardType:word.cardType==='phrase'||/\\s/.test(String(word.en||word.word||'').tri
   phonetic:String(word.phonetic||word.ipa||'').trim(),
   zh:String(word.zh||word.meaning||'').trim(),
   ex:String(word.ex||word.example||'').replace(/\r?\n/g,'<br>').trim(),
-  root:isBasicRootWord(word.en||word.word)?'':String(word.root||'').trim(),
+  root:word.cardType==='phrase'||/\\s/.test(String(word.en||word.word||'').trim())?'':(isBasicRootWord(word.en||word.word)?'':String(word.root||'').trim()),
   mem:String(word.mem||word.mnemonic||'').trim(),
   synonyms:normalizeAiWordList(word.synonyms||word.syn),
   antonyms:normalizeAiWordList(word.antonyms),
