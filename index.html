@@ -49,7 +49,7 @@ const BUILTIN_BOOK={id:BUILTIN_BOOK_ID,title:"核心 4500 單字",subtitle:"",ic
 const ALLPLUS_BOOK={id:"allplus",title:"All+ 雜誌",subtitle:"",icon:"ALL+",color:"from-amber-500 to-orange-700",builtin:true,managed:true,words:[],createdAt:0};
 const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id):[];return [BUILTIN_BOOK,ALLPLUS_BOOK,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
 const saveBooks=books=>{try{localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(books.filter(b=>b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id)));}catch(e){console.error("儲存書櫃失敗",e);}};
-const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,specialStar:false,specialStarUpdatedAt:null,lastReviewedAt:null,fsrsCard:null};
+const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,specialStar:false,specialStarUpdatedAt:null,lastReviewedAt:null,};
 const MASTERY_BASE_SCORE={red:10,yellow:35,green:62,blue:88};
 const clampScore=value=>Math.max(0,Math.min(100,Math.round(value)));
 // 升級門檻高於降級門檻，避免分數在邊界附近反覆跳級。
@@ -414,7 +414,6 @@ const[reviewIndex,setReviewIndex]=useState(0);
 const[reviewCompletedCount,setReviewCompletedCount]=useState(0);
 const reviewPoolRef=useRef([]);
 const recentReviewKeysRef=useRef([]);
-const ankiSessionNewKeysRef=useRef(new Set());
 const updateAnkiSetting=(key,rawValue)=>{
   const value=Math.max(0,Math.min(500,Number.parseInt(rawValue,10)||0));
   setAnkiSettings(previous=>{
@@ -792,7 +791,7 @@ const startReviewSession=async()=>{
     if(Object.values(reviewMasteries).some(Boolean)){const mastery=cardMastery[learningKey(word.id,bookId)];if(!mastery||!reviewMasteries[mastery])return false;}
     const star=starredWords[learningKey(word.id,bookId)]||{yellow:false,blue:false};
     if(reviewStars.yellow&&!star.yellow)return false;if(reviewStars.blue&&!star.blue)return false;
-    if(useDaysFilter&&reviewDaysInput>0){const last=lastReviewedAt[learningKey(word.id,bookId)];if(last&&(Date.now()-last)/(1000*60*60*24)<reviewDaysInput)return false;}
+    if(reviewModeType!=='anki'&&useDaysFilter&&reviewDaysInput>0){const last=lastReviewedAt[learningKey(word.id,bookId)];if(last&&(Date.now()-last)/(1000*60*60*24)<reviewDaysInput)return false;}
     return true;
   });
   if(pool.length===0){setNotice("沒有符合條件的單字；All+ 目前尚未加入單字資料。");return;}
@@ -800,7 +799,6 @@ const startReviewSession=async()=>{
   if(!isInfiniteCount&&reviewCountInput>0)pool=pool.slice(0,Number(reviewCountInput));
   reviewPoolRef.current=pool;
   recentReviewKeysRef.current=[];
-  ankiSessionNewKeysRef.current=new Set();
   const records=loadLearningRecords();
   if(reviewModeType==="single"){
     setReviewQueue(pool);
@@ -843,7 +841,7 @@ const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0
     }).filter(event=>event.at).sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
     const backup={
       format:'lexicon-studio-progress-backup',
-      version:4,
+      version:5,
       exportedAt:new Date().toISOString(),
       learningRecords:records,
       reviewHistory,
@@ -1873,7 +1871,7 @@ return(
     </label>
   </div>
   <div className="rounded-lg border border-gray-800 bg-gray-950/70 px-3 py-2 text-[11px] text-gray-400">
-    今日進度：新卡 <strong className="text-indigo-300">{Number(todayAnkiStats.newCount)||0}/{ankiSettings.newCardsPerDay}</strong> 張・複習 <strong className="text-emerald-300">{Number(todayAnkiStats.reviewCount)||0}/{ankiSettings.reviewsPerDay}</strong> 張
+    今日進度：新卡 <strong className="text-indigo-300">{Number(todayAnkiStats.newCount)||0}/{ankiSettings.newCardsPerDay}</strong> 張・複習 <strong className="text-emerald-300">{Number(todayAnkiStats.reviewCount)||0}/{ankiSettings.reviewsPerDay}</strong> 張<br/>累計 Anki 評分：<strong className="text-violet-300">{ankiReviewCounter}</strong> 次
   </div>
   <p className="text-[10px] leading-relaxed text-gray-500">每日上限只影響 Anki 模式。再次出現的時機以完成其他卡片的數量計算。</p>
 </div>}
@@ -1914,7 +1912,7 @@ return(
 {mainMode==='review_done'&&(  
 <div className="bg-[#131825] border border-indigo-900/60 rounded-2xl p-8 my-auto text-center shadow-2xl space-y-5 animate-fade-in">  
 <div className="text-6xl animate-bounce">🎉</div>  
-<div><h2 className="text-2xl font-extrabold text-white tracking-wide mb-2">本次複習完成</h2><p className="text-xs text-indigo-300">目前到期的卡片已複習完畢；尚未到期的卡片會依排程保留。</p></div>  
+<div><h2 className="text-2xl font-extrabold text-white tracking-wide mb-2">本次複習完成</h2><p className="text-xs text-indigo-300">{reviewModeType==='single'?'您已完成本次所有複習卡片！':reviewModeType==='anki'?'目前沒有已到達再次出現張數的卡片；未到期卡片會保留排程。':'本輪已完成可抽取的卡片。'}</p></div>  
 <div className="bg-gray-900/80 p-4 rounded-xl border border-gray-800 text-xs text-gray-300 space-y-2">  
 <div className="flex justify-between border-b border-gray-800 pb-2"><span>本次安排卡片：</span><span className="font-mono text-indigo-400 font-bold">{reviewQueue.length} 張</span></div>  
 <div className="flex justify-between pt-1"><span>累計回答次數：</span><span className="font-mono text-emerald-400 font-bold">{reviewCompletedCount} 次</span></div>  
