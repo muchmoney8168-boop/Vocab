@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - chatgpt/gemini-ai-integration
+      - feature/firebase-cloud-sync
   pull_request:
     branches:
       - main
