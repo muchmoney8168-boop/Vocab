@@ -1374,7 +1374,7 @@ const saveDailyRootCards=()=>{
   const selected=(aiDailyRoot?.words||[]).filter(item=>aiRootSelectedIds.includes(item.id)).map(item=>({
     id:item.id,en:item.en,pos:item.pos,zh:item.zh,ex:item.example,
     root:aiDailyRoot.root+'（'+aiDailyRoot.rootMeaning+'）'+(item.note?'；'+item.note:''),
-    mem:item.memory||item.note||aiDailyRoot.explanation,synonyms:[],antonyms:[],collocations:[],cardType:'word'
+    mem:item.memory||'',synonyms:[],antonyms:[],collocations:[],cardType:'word'
   }));
   return saveAiDraftsToBook(selected,'每日字根單字');
 };
