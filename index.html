@@ -40,7 +40,7 @@ const BUILTIN_BOOK={id:BUILTIN_BOOK_ID,title:"核心 4500 單字",subtitle:"",ic
 const ALLPLUS_BOOK={id:"allplus",title:"All+ 雜誌",subtitle:"",icon:"ALL+",color:"from-amber-500 to-orange-700",builtin:true,managed:true,words:[],createdAt:0};
 const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id):[];return [BUILTIN_BOOK,ALLPLUS_BOOK,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
 const saveBooks=books=>{try{localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(books.filter(b=>b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id)));}catch(e){console.error("儲存書櫃失敗",e);}};
-const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,lastReviewedAt:null};
+const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,specialStar:false,specialStarUpdatedAt:null,lastReviewedAt:null};
 const MASTERY_BASE_SCORE={red:10,yellow:35,green:62,blue:88};
 const clampScore=value=>Math.max(0,Math.min(100,Math.round(value)));
 // 升級門檻高於降級門檻，避免分數在邊界附近反覆跳級。
@@ -76,6 +76,14 @@ let cloudSyncReady = false;
 let cloudSyncTimer = null;
 const readCloudLocalData = () => Object.fromEntries(CLOUD_STORAGE_KEYS.map(key => [key, localStorage.getItem(key)]));
 const parseCloudValue = (raw, fallback) => { try { return raw == null ? fallback : JSON.parse(raw); } catch { return fallback; } };
+const chooseDailyRecord = (localRecord, cloudRecord) => {
+  if (!localRecord) return cloudRecord;
+  if (!cloudRecord) return localRecord;
+  const localUpdated = Number(localRecord.updatedAt) || 0;
+  const cloudUpdated = Number(cloudRecord.updatedAt) || 0;
+  if (localUpdated !== cloudUpdated) return localUpdated > cloudUpdated ? localRecord : cloudRecord;
+  return String(localRecord.date || '') >= String(cloudRecord.date || '') ? localRecord : cloudRecord;
+};
 const mergeCloudData = (localData, cloudData) => {
   const localRecords = parseCloudValue(localData[LEARNING_STORAGE_KEY], {});
   const cloudRecords = parseCloudValue(cloudData[LEARNING_STORAGE_KEY], {});
@@ -96,6 +104,8 @@ const mergeCloudData = (localData, cloudData) => {
       blue: Math.max(Number(a.blue) || 0, Number(b.blue) || 0),
       yellowStar: !!(a.yellowStar || b.yellowStar),
       blueStar: !!(a.blueStar || b.blueStar),
+      specialStar: (Number(b.specialStarUpdatedAt) || 0) >= (Number(a.specialStarUpdatedAt) || 0) ? !!b.specialStar : !!a.specialStar,
+      specialStarUpdatedAt: Math.max(Number(a.specialStarUpdatedAt) || 0, Number(b.specialStarUpdatedAt) || 0) || null,
       history: [...historyMap.values()].sort((x,y) => (Number(x.at) || new Date(x.at || 0).getTime() || 0) - (Number(y.at) || new Date(y.at || 0).getTime() || 0)).slice(-200)
     };
   }
@@ -126,16 +136,13 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
   });
   const localChallenge = parseCloudValue(localData['vocab_ai_daily_translation_v1'], null);
   const cloudChallenge = parseCloudValue(cloudData['vocab_ai_daily_translation_v1'], null);
-  const challenge = !localChallenge ? cloudChallenge : !cloudChallenge ? localChallenge :
-    (String(localChallenge.date || '') > String(cloudChallenge.date || '') ? localChallenge : cloudChallenge);
+  const challenge = chooseDailyRecord(localChallenge, cloudChallenge);
   const localPhrases = parseCloudValue(localData[DAILY_PHRASES_KEY], null);
   const cloudPhrases = parseCloudValue(cloudData[DAILY_PHRASES_KEY], null);
-  const phrases = !localPhrases ? cloudPhrases : !cloudPhrases ? localPhrases :
-    (String(localPhrases.date || '') > String(cloudPhrases.date || '') ? localPhrases : cloudPhrases);
+  const phrases = chooseDailyRecord(localPhrases, cloudPhrases);
   const localRoot = parseCloudValue(localData[DAILY_ROOT_KEY], null);
   const cloudRoot = parseCloudValue(cloudData[DAILY_ROOT_KEY], null);
-  const root = !localRoot ? cloudRoot : !cloudRoot ? localRoot :
-    (String(localRoot.date || '') > String(cloudRoot.date || '') ? localRoot : cloudRoot);
+  const root = chooseDailyRecord(localRoot, cloudRoot);
   const localTokens = Number(localData['vocab_ai_token_total_v1']) || 0;
   const cloudTokens = Number(cloudData['vocab_ai_token_total_v1']) || 0;
   return {
@@ -168,7 +175,7 @@ const scheduleCloudSync = () => {
   }, 1200);
 };
 const normalizeLearningRecord=record=>({...EMPTY_LEARNING_RECORD,...(record||{})});
-const buildLearningState=records=>{const starred={},mastery={},lastReviewedAt={},stats={red:0,yellow:0,green:0,blue:0};Object.entries(records).forEach(([id,raw])=>{const r=normalizeLearningRecord(raw);if(r.yellowStar||r.blueStar)starred[id]={yellow:!!r.yellowStar,blue:!!r.blueStar};if(r.mastery)mastery[id]=r.mastery;if(r.lastReviewedAt)lastReviewedAt[id]=r.lastReviewedAt;stats.red+=Number(r.red)||0;stats.yellow+=Number(r.yellow)||0;stats.green+=Number(r.green)||0;stats.blue+=Number(r.blue)||0;});return{starred,mastery,lastReviewedAt,stats};};
+const buildLearningState=records=>{const starred={},specialStarred={},mastery={},lastReviewedAt={},stats={red:0,yellow:0,green:0,blue:0};Object.entries(records).forEach(([id,raw])=>{const r=normalizeLearningRecord(raw);if(r.yellowStar||r.blueStar)starred[id]={yellow:!!r.yellowStar,blue:!!r.blueStar};if(r.specialStar)specialStarred[id]=true;if(r.mastery)mastery[id]=r.mastery;if(r.lastReviewedAt)lastReviewedAt[id]=r.lastReviewedAt;stats.red+=Number(r.red)||0;stats.yellow+=Number(r.yellow)||0;stats.green+=Number(r.green)||0;stats.blue+=Number(r.blue)||0;});return{starred,specialStarred,mastery,lastReviewedAt,stats};};
 // 以歷史掌握度、近期錯誤、複習間隔及短期冷卻共同計算下一張卡的權重。
 const getCardPriority=(word,records,now=Date.now())=>{
   const key=`${word.__bookId||BUILTIN_BOOK_ID}::${String(word.id)}`;
@@ -202,7 +209,7 @@ const initialLearningRef=useRef(null);
 if(!initialLearningRef.current)initialLearningRef.current=buildLearningState(loadLearningRecords());
 const initialLearning=initialLearningRef.current;
 const[words,setWords]=useState([]),[currentIndex,setCurrentIndex]=useState(0),[isFlipped,setIsFlipped]=useState(false);
-const[stats,setStats]=useState(initialLearning.stats),[starredWords,setStarredWords]=useState(initialLearning.starred);
+const[stats,setStats]=useState(initialLearning.stats),[starredWords,setStarredWords]=useState(initialLearning.starred),[specialStarredCards,setSpecialStarredCards]=useState(initialLearning.specialStarred);
 const[cardMastery,setCardMastery]=useState(initialLearning.mastery),[lastReviewedAt,setLastReviewedAt]=useState(initialLearning.lastReviewedAt);  
 const[isLoading,setIsLoading]=useState(true),[notice,setNotice]=useState(null),[showHelpModal,setShowHelpModal]=useState(false);
 const[cloudUser,setCloudUser]=useState(null),[cloudStatus,setCloudStatus]=useState('尚未登入');  
@@ -247,7 +254,7 @@ useEffect(() => {
       });
       const mergedRecords = parseCloudValue(merged[LEARNING_STORAGE_KEY], {});
       const learning = buildLearningState(mergedRecords);
-      setStats(learning.stats); setStarredWords(learning.starred); setCardMastery(learning.mastery); setLastReviewedAt(learning.lastReviewedAt);
+      setStats(learning.stats); setStarredWords(learning.starred); setSpecialStarredCards(learning.specialStarred); setCardMastery(learning.mastery); setLastReviewedAt(learning.lastReviewedAt);
       setDailyActivity(parseCloudValue(merged[DAILY_ACTIVITY_KEY], {}));
       const customBooks = parseCloudValue(merged[BOOKS_STORAGE_KEY], []);
       setBooks([BUILTIN_BOOK, ALLPLUS_BOOK, ...(Array.isArray(customBooks) ? customBooks : [])]);
@@ -257,6 +264,7 @@ setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
       setAiTranslationModes(challenge?.modes||['revise']);
       const dailyPhrases= parseCloudValue(merged[DAILY_PHRASES_KEY], null);
       setAiDailyPhrases(dailyPhrases);
+      setAiPhraseMode(dailyPhrases?.mode || 'family');
       setAiPhraseSelectedIds((dailyPhrases?.items || []).map(item => item.id));
       const dailyRoot = parseCloudValue(merged[DAILY_ROOT_KEY], null);
       setAiDailyRoot(dailyRoot);
@@ -304,11 +312,14 @@ const[aiDailyChallenge,setAiDailyChallenge]=useState(()=>{try{return JSON.parse(
 const[aiTranslationAnswer,setAiTranslationAnswer]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')?.answer||''}catch{return ''}});
 const[aiTranslationHistory,setAiTranslationHistory]=useState(()=>{try{const value=JSON.parse(localStorage.getItem('vocab_ai_translation_history_v1')||'[]');return Array.isArray(value)?value:[]}catch{return []}});
 const[aiTranslationModes,setAiTranslationModes]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')?.modes||['revise']}catch{return ['revise']}});
+const[translationChatInput,setTranslationChatInput]=useState('');
 const[showTranslationFavorites,setShowTranslationFavorites]=useState(false);
 const[aiDailyPhrases,setAiDailyPhrases]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')}catch{return null}});
+const[aiPhraseMode,setAiPhraseMode]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')?.mode||'family'}catch{return 'family'}});
 const[aiPhraseSelectedIds,setAiPhraseSelectedIds]=useState(()=>{try{return (JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')?.items||[]).map(item=>item.id)}catch{return []}});
 const[aiDailyRoot,setAiDailyRoot]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null')}catch{return null}});
 const[aiRootSelectedIds,setAiRootSelectedIds]=useState(()=>{try{return (JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null')?.words||[]).map(item=>item.id)}catch{return []}});
+const isDailyContentVisible=item=>!!item&&(item.date===localDayKey()||item.locked===true);
 const[aiUsageTotal,setAiUsageTotal]=useState(()=>Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0);
   
 const[mainMode,setMainMode]=useState('home');
@@ -331,6 +342,7 @@ const[showGroupPicker,setShowGroupPicker]=useState(false);
 const[groupInput,setGroupInput]=useState('1');  
 const[recentGroups,setRecentGroups]=useState([]);  
 const[bankStarFilter,setBankStarFilter]=useState({yellow:false,blue:false});
+const[showSpecialStarCards,setShowSpecialStarCards]=useState(false);
 const[bankCardTypeFilter,setBankCardTypeFilter]=useState({word:true,phrase:true});
 const[selectedReviewGroups,setSelectedReviewGroups]=useState(['Group 1']);
 const[crossBookQuiz,setCrossBookQuiz]=useState(false);
@@ -491,7 +503,10 @@ return null;
 const bankFilteredWords=words.filter(word=>{
 const grp=word.group||"Group 84";
 if(selectedBankGroup!=='ALL'&&grp!==selectedBankGroup)return false;
-const cardType=word.cardType==='phrase'?'phrase':'word';
+const key=learningKey(word.id);
+const isSpecial=!!specialStarredCards[key];
+if(showSpecialStarCards!==isSpecial)return false;
+const cardType=(word.cardType==='phrase'||(word.generatedByAI&&/\\s/.test(String(word.en||word.word||'').trim())))?'phrase':'word';
 if(!bankCardTypeFilter[cardType])return false;
 const star=starredWords[learningKey(word.id)]||{yellow:false,blue:false};
 if(bankStarFilter.yellow&&!star.yellow)return false;
@@ -547,6 +562,15 @@ records[key]={...normalizeLearningRecord(records[key]),yellowStar:!!next.yellow,
 saveLearningRecords(records);
 return{...prev,[key]:next};
 });
+};
+const toggleSpecialStar=(wordId,bookId=activeBookId)=>{
+  if(wordId===undefined||wordId===null)return;
+  const key=learningKey(wordId,bookId),records=loadLearningRecords(),old=normalizeLearningRecord(records[key]);
+  const nextValue=!old.specialStar,updatedAt=Date.now();
+  records[key]={...old,specialStar:nextValue,specialStarUpdatedAt:updatedAt};
+  saveLearningRecords(records);
+  setSpecialStarredCards(previous=>{const next={...previous};if(nextValue)next[key]=true;else delete next[key];return next;});
+  if(mainMode==='bank'){setCurrentIndex(0);setIsFlipped(false);}
 };  
   
 const speakWord=text=>{  
@@ -667,6 +691,7 @@ const startReviewSession=async()=>{
   if(requestId!==reviewStartRequestRef.current)return;
   let pool=allReviewWords.filter(word=>{
     const bookId=word.__bookId||activeBookId;
+    if(specialStarredCards[learningKey(word.id,bookId)])return false;
     if(Object.values(reviewMasteries).some(Boolean)){const mastery=cardMastery[learningKey(word.id,bookId)];if(!mastery||!reviewMasteries[mastery])return false;}
     const star=starredWords[learningKey(word.id,bookId)]||{yellow:false,blue:false};
     if(reviewStars.yellow&&!star.yellow)return false;if(reviewStars.blue&&!star.blue)return false;
@@ -758,7 +783,7 @@ const importProgressBackup=async(event)=>{
     localStorage.setItem(DAILY_ACTIVITY_KEY,JSON.stringify(mergedActivity));
     localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(mergedBooks));
     const state=buildLearningState(mergedRecords);
-    setStats(state.stats);setStarredWords(state.starred);setCardMastery(state.mastery);setLastReviewedAt(state.lastReviewedAt);
+    setStats(state.stats);setStarredWords(state.starred);setSpecialStarredCards(state.specialStarred);setCardMastery(state.mastery);setLastReviewedAt(state.lastReviewedAt);
     setDailyActivity(mergedActivity);
     setBooks([BUILTIN_BOOK,ALLPLUS_BOOK,...mergedBooks]);
 
@@ -811,7 +836,7 @@ const resetApp=()=>{
 if(!window.confirm("確定要清除所有學習紀錄、熟練度、星號與複習歷史嗎？此操作無法復原。"))return;
 localStorage.removeItem(LEARNING_STORAGE_KEY);
 setCurrentIndex(0);setReviewIndex(0);setIsFlipped(false);
-setStats({red:0,yellow:0,green:0,blue:0});setStarredWords({});setCardMastery({});setLastReviewedAt({});
+setStats({red:0,yellow:0,green:0,blue:0});setStarredWords({});setSpecialStarredCards({});setCardMastery({});setLastReviewedAt({});
 setNotice("已清除所有學習進度、歷史記錄與星號標記。單字 JSON 不受影響。");
 };  
   
@@ -884,20 +909,23 @@ const deleteCustomWord=wordId=>{
   persistCustomBookWords(activeBookId,nextWords);
   const records=loadLearningRecords();delete records[learningKey(target.id,activeBookId)];saveLearningRecords(records);
   const learning=buildLearningState(records);
-  setStats(learning.stats);setStarredWords(learning.starred);setCardMastery(learning.mastery);setLastReviewedAt(learning.lastReviewedAt);
+  setStats(learning.stats);setStarredWords(learning.starred);setSpecialStarredCards(learning.specialStarred);setCardMastery(learning.mastery);setLastReviewedAt(learning.lastReviewedAt);
   setCurrentIndex(0);setIsFlipped(false);
   setNotice('已刪除「'+target.en+'」，並清除這張卡在本書中的學習紀錄。');
 };
+const BASIC_ROOT_WORDS=new Set('a an the and or but if so because as at by for from in into of on onto out over to up with without after before under above about around through across between near be am is are was were been being do does did have has had go goes went gone come came make made take took get got give gave put keep let see saw know knew think thought say said tell told ask answer eat drink run walk play work school book pen desk chair table house home family mother father friend student teacher child boy girl man woman people time day week month year morning night water food apple orange cat dog fish bird tree flower car bus train bike road street city town country big small good bad nice happy sad hot cold old young new long short tall high low fast slow easy hard'.split(/\s+/));
+const isBasicRootWord=value=>BASIC_ROOT_WORDS.has(String(value||'').trim().toLowerCase());
 const normalizeAiWordList=value=>Array.isArray(value)?value.map(item=>String(item||'').trim()).filter(Boolean):typeof value==='string'?value.split(/[;,，、]/).map(item=>item.trim()).filter(Boolean):[];
 const normalizeAiCards=cards=>(Array.isArray(cards)?cards:[]).slice(0,25).map((word,index)=>({
   id:'ai_draft_'+Date.now()+'_'+index,
   en:String(word.en||word.word||'').trim(),
 cardType:word.cardType==='phrase'||/\\s/.test(String(word.en||word.word||'').trim())?'phrase':'word',
+  generatedByAI:true,
   pos:String(word.pos||'').trim(),
   phonetic:String(word.phonetic||word.ipa||'').trim(),
   zh:String(word.zh||word.meaning||'').trim(),
   ex:String(word.ex||word.example||'').replace(/\r?\n/g,'<br>').trim(),
-  root:String(word.root||'').trim(),
+  root:isBasicRootWord(word.en||word.word)?'':String(word.root||'').trim(),
   mem:String(word.mem||word.mnemonic||'').trim(),
   synonyms:normalizeAiWordList(word.synonyms||word.syn),
   antonyms:normalizeAiWordList(word.antonyms),
