@@ -19,6 +19,11 @@ body{background:#090d18;color:#f3f4f6;-webkit-tap-highlight-color:transparent;fo
 .backface-hidden{backface-visibility:hidden;-webkit-backface-visibility:hidden}  
 .rotate-y-180{transform:rotateY(180deg)}input[type=file]{display:none}  
 </style>  
+<!-- FSRS-6 scheduler: ts-fsrs 6.0.1 (MIT), matching Anki FSRS-6. -->
+<script type="module">
+  window.__ANKI_FSRS_MODULE_PROMISE = import("https://esm.sh/ts-fsrs@6.0.1?bundle");
+  window.__ANKI_FSRS_MODULE_PROMISE.catch(error => console.error("FSRS 模組載入失敗：", error));
+</script>
 </head>  
 <body>  
 <div id="root"></div>  
@@ -37,7 +42,33 @@ const DAILY_ACTIVITY_KEY="vocab_daily_activity_v1";
 const ANKI_DAILY_KEY="vocab_anki_daily_v1";
 const ANKI_SETTINGS_KEY="vocab_anki_settings_v1";
 const ANKI_COUNTER_KEY="vocab_anki_review_counter_v1";
-const ANKI_DEFAULT_SETTINGS={newCardsPerDay:20,reviewsPerDay:200,updatedAt:0};
+const ANKI_DEFAULT_SETTINGS={newCardsPerDay:20,reviewsPerDay:200,desiredRetention:0.9,updatedAt:0};
+const ankiGradeMap=(level,Rating)=>({red:Rating.Again,yellow:Rating.Hard,green:Rating.Good,blue:Rating.Easy}[level]||Rating.Good);
+const fsrsDate=value=>{if(value instanceof Date)return value;if(value===null||value===undefined||value==="")return null;const date=new Date(value);return Number.isNaN(date.getTime())?null:date;};
+const restoreAnkiFsrsCard=raw=>{if(!raw||typeof raw!=="object")return null;const dueAt=fsrsDate(raw.dueAt);if(!dueAt)return null;return {...raw,dueAt,lastReviewAt:fsrsDate(raw.lastReviewAt)};};
+const serializeAnkiFsrsCard=card=>JSON.parse(JSON.stringify(card));
+const getAnkiFsrsRuntime=async(desiredRetention=0.9)=>{
+  if(!window.__ANKI_FSRS_MODULE_PROMISE)throw new Error("FSRS 模組尚未載入，請重新整理頁面後再試。");
+  const module=await window.__ANKI_FSRS_MODULE_PROMISE;
+  if(!window.__ANKI_FSRS_SCHEDULERS)window.__ANKI_FSRS_SCHEDULERS=new Map();
+  const retention=Math.max(0.8,Math.min(0.97,Number(desiredRetention)||0.9));
+  const cacheKey=retention.toFixed(3);
+  if(!window.__ANKI_FSRS_SCHEDULERS.has(cacheKey)){
+    const promise=module.DefaultScheduler({version:"FSRS-6",desiredRetention:retention,learningSteps:["1m","10m"],relearningSteps:["10m"],enableShortTerm:true,enableFuzz:true,maximumInterval:36500});
+    window.__ANKI_FSRS_SCHEDULERS.set(cacheKey,promise);
+  }
+  const scheduler=await window.__ANKI_FSRS_SCHEDULERS.get(cacheKey);
+  return {scheduler,Rating:module.Rating};
+};
+const rebuildAnkiFsrsCardFromHistory=(record,key,scheduler,Rating)=>{
+  const gradeMap={red:Rating.Again,yellow:Rating.Hard,green:Rating.Good,blue:Rating.Easy};
+  const events=(Array.isArray(record.history)?record.history:[]).map(event=>({event,at:Number(event?.at)||Date.parse(event?.at)||0})).filter(item=>item.at>0&&gradeMap[item.event?.rating]!==undefined).sort((a,b)=>a.at-b.at);
+  if(!events.length)return null;
+  let card=scheduler.newCard({now:new Date(events[0].at),cardId:String(key)});
+  let lastAt=0;
+  for(const item of events){const at=Math.max(item.at,lastAt+1);card=scheduler.review({card,grade:gradeMap[item.event.rating],now:new Date(at)}).card;lastAt=at;}
+  return card;
+};
 const loadAnkiDailyStats=()=>{try{const x=JSON.parse(localStorage.getItem(ANKI_DAILY_KEY)||"{}");return x&&typeof x==="object"?x:{};}catch{return {};}};
 const loadAnkiSettings=()=>{try{const x=JSON.parse(localStorage.getItem(ANKI_SETTINGS_KEY)||"{}");return {...ANKI_DEFAULT_SETTINGS,...(x&&typeof x==="object"?x:{})};}catch{return {...ANKI_DEFAULT_SETTINGS};}};
 const loadAnkiCounter=()=>Math.max(0,Number(localStorage.getItem(ANKI_COUNTER_KEY))||0);
@@ -228,26 +259,17 @@ const chooseWeightedWord=(pool,records,recentKeys=[])=>{
   for(let i=0;i<candidates.length;i++){pick-=weights[i];if(pick<=0)return candidates[i];}
   return candidates[candidates.length-1];
 };
-// Count-based Anki queue: a card becomes eligible after the specified number of other Anki answers.
-const chooseAnkiNextWord=(pool,records,counter,dailyStats,settings)=>{
+// FSRS queue: due learning/review cards first, then new cards within daily limits.
+const chooseAnkiNextWord=(pool,records,dailyStats,settings,now=Date.now())=>{
   const today=dailyStats[localDayKey()]||{};
   const reviewRemaining=Math.max(0,(Number(settings.reviewsPerDay)||0)-(Number(today.reviewCount)||0));
   const newRemaining=Math.max(0,(Number(settings.newCardsPerDay)||0)-(Number(today.newCount)||0));
   if(reviewRemaining>0){
-    const due=pool.map(word=>{
-      const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);
-      const record=normalizeLearningRecord(records[key]);
-      return {word,record,due:Number(record.ankiDueAtCounter)};
-    }).filter(item=>Number.isFinite(item.due)&&item.due<=counter)
-      .sort((a,b)=>a.due-b.due);
+    const due=pool.map(word=>{const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);const record=normalizeLearningRecord(records[key]);const card=restoreAnkiFsrsCard(record.ankiFsrsCard);return {word,card,due:card?.dueAt?.getTime()??Infinity};}).filter(item=>item.card&&item.due<=now).sort((a,b)=>a.due-b.due);
     if(due.length)return due[0].word;
   }
   if(newRemaining>0){
-    const fresh=pool.filter(word=>{
-      const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);
-      const record=normalizeLearningRecord(records[key]);
-      return record.ankiInterval===null||record.ankiInterval===undefined;
-    });
+    const fresh=pool.filter(word=>{const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);const record=normalizeLearningRecord(records[key]);return !restoreAnkiFsrsCard(record.ankiFsrsCard);});
     if(fresh.length)return shuffleArray(fresh)[0];
   }
   return null;
