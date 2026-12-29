@@ -264,13 +264,13 @@ const chooseAnkiNextWord=(pool,records,dailyStats,settings,now=Date.now())=>{
   const today=dailyStats[localDayKey()]||{};
   const reviewRemaining=Math.max(0,(Number(settings.reviewsPerDay)||0)-(Number(today.reviewCount)||0));
   const newRemaining=Math.max(0,(Number(settings.newCardsPerDay)||0)-(Number(today.newCount)||0));
-  if(reviewRemaining>0){
-    const due=pool.map(word=>{const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);const record=normalizeLearningRecord(records[key]);const card=restoreAnkiFsrsCard(record.ankiFsrsCard);return {word,card,due:card?.dueAt?.getTime()??Infinity};}).filter(item=>item.card&&item.due<=now).sort((a,b)=>a.due-b.due);
-    if(due.length)return due[0].word;
-  }
+  // Match Anki default: the review limit also blocks new cards unless the user opts out.
+  if(reviewRemaining<=0)return null;
+  const due=pool.map(word=>{const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);const record=normalizeLearningRecord(records[key]);const card=restoreAnkiFsrsCard(record.ankiFsrsCard);return {word,card,due:card?.dueAt?.getTime()??Infinity};}).filter(item=>item.card&&item.due<=now).sort((a,b)=>a.due-b.due);
+  if(due.length)return due[0].word;
   if(newRemaining>0){
     const fresh=pool.filter(word=>{const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);const record=normalizeLearningRecord(records[key]);return !restoreAnkiFsrsCard(record.ankiFsrsCard);});
-    if(fresh.length)return shuffleArray(fresh)[0];
+    if(fresh.length)return fresh[0];
   }
   return null;
 };
@@ -837,7 +837,7 @@ const startReviewSession=async()=>{
     return true;
   });
   if(pool.length===0){setNotice("沒有符合條件的單字；All+ 目前尚未加入單字資料。");return;}
-  pool=shuffleArray(pool);
+  if(reviewModeType!=="anki")pool=shuffleArray(pool);
   if(reviewModeType!=="anki"&&!isInfiniteCount&&reviewCountInput>0)pool=pool.slice(0,Number(reviewCountInput));
   reviewPoolRef.current=pool;
   recentReviewKeysRef.current=[];
