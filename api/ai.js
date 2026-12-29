@@ -128,7 +128,7 @@ function buildRequest(action, body) {
       highScoreVocabulary: analysis.highScoreWriting?.vocabulary || [],
       sentencePatterns: analysis.highScoreWriting?.sentencePatterns || [],
       previousAnalysis: analysis,
-      discussion
+      discussion: messages
     };
     systemInstruction =
       "你是耐心、精確的高中英語翻譯與寫作討論教師。請以繁體中文持續回答學生的追問，使用提供的題目、原文、學生作答、最簡潔版本、高分寫作版本、詞彙句型分析及既有對話作為完整上下文。學生可能要求替換某個字、改寫句型、比較語氣、解釋文法或提供多種自然版本；請直接針對指定片段給出具體答案，必要時提供 2 至 4 種替換並比較細微差異。所有英文表達必須道地、文法正確且符合原意，不可只為了艱深而推薦不自然的用字。若原文是英翻中，請注意不要把翻譯討論誤當成中翻英作文。若上下文沒有提供某個版本，請坦白說明並根據原文分析，不可假裝它存在。輸出 JSON：{reply:完整繁體中文回覆}。";
