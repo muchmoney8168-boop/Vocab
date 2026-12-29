@@ -265,10 +265,10 @@ setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
       const dailyPhrases= parseCloudValue(merged[DAILY_PHRASES_KEY], null);
       setAiDailyPhrases(dailyPhrases);
       setAiPhraseMode(dailyPhrases?.mode || 'family');
-      setAiPhraseSelectedIds((dailyPhrases?.items || []).map(item => item.id));
+      setAiPhraseSelectedIds(Array.isArray(dailyPhrases?.selectedIds)?dailyPhrases.selectedIds:(dailyPhrases?.items || []).map(item => item.id));
       const dailyRoot = parseCloudValue(merged[DAILY_ROOT_KEY], null);
       setAiDailyRoot(dailyRoot);
-      setAiRootSelectedIds((dailyRoot?.words || []).map(item => item.id));
+      setAiRootSelectedIds(Array.isArray(dailyRoot?.selectedIds)?dailyRoot.selectedIds:(dailyRoot?.words || []).map(item => item.id));
       setAiUsageTotal(Number(merged['vocab_ai_token_total_v1']) || 0);
       cloudSyncReady = true;
       await writeCloudSnapshot();
@@ -316,9 +316,9 @@ const[translationChatInput,setTranslationChatInput]=useState('');
 const[showTranslationFavorites,setShowTranslationFavorites]=useState(false);
 const[aiDailyPhrases,setAiDailyPhrases]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')}catch{return null}});
 const[aiPhraseMode,setAiPhraseMode]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')?.mode||'family'}catch{return 'family'}});
-const[aiPhraseSelectedIds,setAiPhraseSelectedIds]=useState(()=>{try{return (JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')?.items||[]).map(item=>item.id)}catch{return []}});
+const[aiPhraseSelectedIds,setAiPhraseSelectedIds]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null');return Array.isArray(saved?.selectedIds)?saved.selectedIds:(saved?.items||[]).map(item=>item.id)}catch{return []}});
 const[aiDailyRoot,setAiDailyRoot]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null')}catch{return null}});
-const[aiRootSelectedIds,setAiRootSelectedIds]=useState(()=>{try{return (JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null')?.words||[]).map(item=>item.id)}catch{return []}});
+const[aiRootSelectedIds,setAiRootSelectedIds]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null');return Array.isArray(saved?.selectedIds)?saved.selectedIds:(saved?.words||[]).map(item=>item.id)}catch{return []}});
 const isDailyContentVisible=item=>!!item&&(item.date===localDayKey()||item.locked===true);
 const[aiUsageTotal,setAiUsageTotal]=useState(()=>Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0);
   
@@ -812,13 +812,13 @@ if(backup.aiDailyPhrases){
       const current=JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null');
       const selected=current&&String(current.date||'')>String(backup.aiDailyPhrases.date||'')?current:backup.aiDailyPhrases;
       localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(selected));
-      setAiDailyPhrases(selected);setAiPhraseSelectedIds((selected.items||[]).map(item=>item.id));
+      setAiDailyPhrases(selected);setAiPhraseSelectedIds(Array.isArray(selected.selectedIds)?selected.selectedIds:(selected.items||[]).map(item=>item.id));
     }
     if(backup.aiDailyRoot){
       const current=JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null');
       const selected=current&&String(current.date||'')>String(backup.aiDailyRoot.date||'')?current:backup.aiDailyRoot;
       localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(selected));
-      setAiDailyRoot(selected);setAiRootSelectedIds((selected.words||[]).map(item=>item.id));
+      setAiDailyRoot(selected);setAiRootSelectedIds(Array.isArray(selected.selectedIds)?selected.selectedIds:(selected.words||[]).map(item=>item.id));
     }
     if(Number.isFinite(Number(backup.aiTokenTotal))){
       const mergedTokenTotal=Math.max(Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0,Number(backup.aiTokenTotal)||0);
@@ -1002,6 +1002,14 @@ const toggleDailyLock=kind=>{
   else{setAiDailyRoot(next);localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(next));}
   setAiMessage(next.locked?'已鎖定這份每日內容；跨日後仍會保留題目與進度。':'已解除鎖定；下一次換日後將恢復每日更新。');
 };
+const updateDailySelection=(kind,ids)=>{
+  const selectedIds=[...new Set((Array.isArray(ids)?ids:[]).map(String))];
+  const item=kind==='phrases'?aiDailyPhrases:aiDailyRoot;
+  if(!item)return;
+  const next={...item,selectedIds,updatedAt:Date.now()};
+  if(kind==='phrases'){setAiPhraseSelectedIds(selectedIds);setAiDailyPhrases(next);localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(next));}
+  else{setAiRootSelectedIds(selectedIds);setAiDailyRoot(next);localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(next));}
+};
 const updateTranslationAnswer=value=>{
   setAiTranslationAnswer(value);
   if(!aiDailyChallenge)return;
@@ -1128,8 +1136,8 @@ const generateAiDailyPhrases=async()=>{
       examPoint:String(item.examPoint||'').trim(),context:String(item.context||'').trim()
     })).filter(item=>item.phrase);
     if(!items.length)throw new Error('AI 沒有產生可用的片語。');
-    const daily={date:localDayKey(),mode:aiPhraseMode,coreWord:String(result.coreWord||'').trim(),group:String(result.group||'').trim(),items,locked:false,updatedAt:Date.now()};
-    setAiDailyPhrases(daily);setAiPhraseMode(aiPhraseMode);setAiPhraseSelectedIds(items.map(item=>item.id));
+    const daily={date:localDayKey(),mode:aiPhraseMode,coreWord:String(result.coreWord||'').trim(),group:String(result.group||'').trim(),items,selectedIds:items.map(item=>item.id),locked:false,updatedAt:Date.now()};
+    setAiDailyPhrases(daily);setAiPhraseMode(aiPhraseMode);setAiPhraseSelectedIds(daily.selectedIds);
     localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(daily));
     setAiMessage((aiPhraseMode==='family'?'同詞族辨析組':'精選片語清單')+'已整理 '+items.length+' 個片語。勾選想收藏的項目即可加入字卡。');
   }catch(error){setAiMessage('❌ '+error.message);}
@@ -1146,7 +1154,8 @@ const generateAiDailyRoot=async()=>{
         id:'daily_root_'+stamp+'_'+index,en:String(item.en||'').trim(),pos:String(item.pos||'').trim(),zh:String(item.zh||'').trim(),example:String(item.example||'').trim(),note:String(item.note||'').trim()
       })).filter(item=>item.en&&!isBasicRootWord(item.en))};
     if(!root.root||!root.words.length)throw new Error('AI 沒有產生足夠的中高階衍生詞；請重新產生。');
-    setAiDailyRoot(root);setAiRootSelectedIds(root.words.map(item=>item.id));
+    root.selectedIds=root.words.map(item=>item.id);
+    setAiDailyRoot(root);setAiRootSelectedIds(root.selectedIds);
     localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(root));
     setAiMessage('今日中高階字根 '+root.root+' 已準備完成，共整理 '+root.words.length+' 個衍生詞。');
   }catch(error){setAiMessage('❌ '+error.message);}
@@ -1534,10 +1543,10 @@ return(
       <button disabled={aiBusy||!!aiDailyPhrases?.locked} onClick={generateAiDailyPhrases} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyPhrases?.locked?'🔒 已鎖定，解除後可換內容':aiDailyPhrases?.date===localDayKey()?'重新產生今日片語':'產生今日片語'}</button>
       {isDailyContentVisible(aiDailyPhrases)&&(
         <div className="space-y-2">
-          <div className="flex items-center justify-between"><span className="text-[10px] font-bold tracking-wider text-violet-300">{aiDailyPhrases.mode==='family'?'同詞族辨析組':'精選片語清單'} · {aiDailyPhrases.items.length} 個</span><button onClick={()=>setAiPhraseSelectedIds((aiDailyPhrases.items||[]).map(item=>item.id))} className="text-[10px] text-violet-300">全選</button></div>
+          <div className="flex items-center justify-between"><span className="text-[10px] font-bold tracking-wider text-violet-300">{aiDailyPhrases.mode==='family'?'同詞族辨析組':'精選片語清單'} · {aiDailyPhrases.items.length} 個</span><button onClick={()=>updateDailySelection('phrases',(aiDailyPhrases.items||[]).map(item=>item.id))} className="text-[10px] text-violet-300">全選</button></div>
           {aiDailyPhrases.mode==='family'&&aiDailyPhrases.coreWord&&<p className="rounded-lg border border-sky-500/20 bg-sky-500/[.05] p-2.5 text-xs text-sky-200">共用核心詞：<strong>{aiDailyPhrases.coreWord}</strong></p>}
           {(aiDailyPhrases.items||[]).map(item=><label key={item.id} className="flex items-start gap-2 rounded-xl border border-white/[.07] bg-[#0c1220] p-3 cursor-pointer">
-            <input type="checkbox" checked={aiPhraseSelectedIds.includes(item.id)} onChange={e=>setAiPhraseSelectedIds(prev=>e.target.checked?[...prev,item.id]:prev.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
+            <input type="checkbox" checked={aiPhraseSelectedIds.includes(item.id)} onChange={e=>updateDailySelection('phrases',e.target.checked?[...aiPhraseSelectedIds,item.id]:aiPhraseSelectedIds.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
             <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-sm font-bold text-white">{item.phrase}</span><span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-300">片語</span>{item.group&&<span className="text-[9px] text-slate-500">{item.group}</span>}</span>
               <span className="mt-1 block text-xs text-emerald-300">{item.meaning}</span>
               {item.similarTo&&<span className="mt-1 block text-[11px] text-sky-300">相似片語：{item.similarTo}</span>}
@@ -1569,9 +1578,9 @@ return(
             {aiDailyRoot.origin&&<p className="mt-2 text-[11px] text-slate-400">{aiDailyRoot.origin}</p>}
             {aiDailyRoot.explanation&&<p className="mt-2 text-xs leading-relaxed text-slate-300">{aiDailyRoot.explanation}</p>}
           </div>
-          <div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-300">衍生單字（可複選）</span><button onClick={()=>setAiRootSelectedIds((aiDailyRoot.words||[]).map(item=>item.id))} className="text-[10px] text-violet-300">全選</button></div>
+          <div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-300">衍生單字（可複選）</span><button onClick={()=>updateDailySelection('root',(aiDailyRoot.words||[]).map(item=>item.id))} className="text-[10px] text-violet-300">全選</button></div>
           {(aiDailyRoot.words||[]).map(item=><label key={item.id} className="flex items-start gap-2 rounded-xl border border-white/[.07] bg-[#0c1220] p-3 cursor-pointer">
-            <input type="checkbox" checked={aiRootSelectedIds.includes(item.id)} onChange={e=>setAiRootSelectedIds(prev=>e.target.checked?[...prev,item.id]:prev.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
+            <input type="checkbox" checked={aiRootSelectedIds.includes(item.id)} onChange={e=>updateDailySelection('root',e.target.checked?[...aiRootSelectedIds,item.id]:aiRootSelectedIds.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
             <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline gap-2"><span className="text-sm font-bold text-white">{item.en}</span>{item.pos&&<span className="text-[10px] italic text-slate-500">{item.pos}</span>}</span>
               <span className="mt-1 block text-xs text-emerald-300">{item.zh}</span>
               {item.note&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-400">{item.note}</span>}
