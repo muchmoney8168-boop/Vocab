@@ -1046,18 +1046,18 @@ const deleteCustomWord=wordId=>{
 };
 const BASIC_ROOT_WORDS=new Set('a an the and or but if so because as at by for from in into of on onto out over to up with without after before under above about around through across between near be am is are was were been being do does did have has had go goes went gone come came make made take took get got give gave put keep let see saw know knew think thought say said tell told ask answer eat drink run walk play work school book pen desk chair table house home family mother father friend student teacher child boy girl man woman people time day week month year morning night water food apple orange cat dog fish bird tree flower car bus train bike road street city town country big small good bad nice happy sad hot cold old young new long short tall high low fast slow easy hard'.split(/\s+/));
 const isBasicRootWord=value=>BASIC_ROOT_WORDS.has(String(value||'').trim().toLowerCase());
-const isAiPhraseCard=word=>!!word&&(word.cardType==='phrase'||(word.generatedByAI&&/\\s/.test(String(word.en||word.word||'').trim())));
+const isAiPhraseCard=word=>!!word&&(word.cardType==='phrase'||(word.generatedByAI&&String(word.en||word.word||'').trim().includes(' ')));
 const normalizeAiWordList=value=>Array.isArray(value)?value.map(item=>String(item||'').trim()).filter(Boolean):typeof value==='string'?value.split(/[;,，、]/).map(item=>item.trim()).filter(Boolean):[];
 const normalizeAiCards=cards=>(Array.isArray(cards)?cards:[]).slice(0,25).map((word,index)=>({
   id:'ai_draft_'+Date.now()+'_'+index,
   en:String(word.en||word.word||'').trim(),
-cardType:word.cardType==='phrase'||/\\s/.test(String(word.en||word.word||'').trim())?'phrase':'word',
+cardType:word.cardType==='phrase'||String(word.en||word.word||'').trim().includes(' ')?'phrase':'word',
   generatedByAI:true,
   pos:String(word.pos||'').trim(),
   phonetic:String(word.phonetic||word.ipa||'').trim(),
   zh:String(word.zh||word.meaning||'').trim(),
   ex:String(word.ex||word.example||'').replace(/\r?\n/g,'<br>').trim(),
-  root:word.cardType==='phrase'||/\\s/.test(String(word.en||word.word||'').trim())?'':(isBasicRootWord(word.en||word.word)?'':String(word.root||'').trim()),
+  root:word.cardType==='phrase'||String(word.en||word.word||'').trim().includes(' ')?'':(isBasicRootWord(word.en||word.word)?'':String(word.root||'').trim()),
   mem:String(word.mem||word.mnemonic||'').trim(),
   synonyms:normalizeAiWordList(word.synonyms||word.syn),
   antonyms:normalizeAiWordList(word.antonyms),
