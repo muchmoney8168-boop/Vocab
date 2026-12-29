@@ -1425,32 +1425,32 @@ return(
 
 {mainMode==='translation'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
-      <div><h3 className="text-sm font-bold text-white">每日翻譯練習</h3><p className="text-[11px] text-slate-500 mt-1">一題翻譯可同時選擇多種分析；完成後可收藏整份題目、作答與解析。</p></div>
+      <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">每日翻譯練習</h3><p className="text-[11px] text-slate-500 mt-1">可直接生成簡潔滿分版或作文高分版；只有批改模式需要先作答。分析後能持續追問並收藏完整討論。</p></div>{aiDailyChallenge&&(aiDailyChallenge.date===localDayKey()||aiDailyChallenge.locked)&&<button onClick={()=>toggleDailyLock('translation')} className={`shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${aiDailyChallenge.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300'}`}>{aiDailyChallenge.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}</div>
       <label className="block text-xs font-semibold text-slate-300">翻譯方向
         <select value={aiTranslationDirection} onChange={e=>setAiTranslationDirection(e.target.value)} className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 text-sm text-white outline-none focus:border-violet-500">
           <option value="zh-en">中翻英</option><option value="en-zh">英翻中</option>
         </select>
       </label>
-      <button disabled={aiBusy} onClick={generateAiDailyQuestion} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在出題……':(aiDailyChallenge?.date===localDayKey()?'重新產生今日題目':'產生今日題目')}</button>
-      {aiDailyChallenge?.date===localDayKey()&&(
+      <button disabled={aiBusy||!!aiDailyChallenge?.locked} onClick={generateAiDailyQuestion} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在出題……':aiDailyChallenge?.locked?'🔒 已鎖定，解除後可換題':(aiDailyChallenge?.date===localDayKey()?'重新產生今日題目':'產生今日題目')}</button>
+      {isDailyContentVisible(aiDailyChallenge)&&(
         <div className="rounded-xl border border-white/[.08] bg-[#0c1220] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2"><span className="text-[10px] font-bold tracking-wider text-violet-300">TODAY'S QUESTION</span><span className="text-[10px] text-slate-500">{aiDailyChallenge.direction==='zh-en'?'中翻英':'英翻中'}</span></div>
           <p className="text-base leading-relaxed font-semibold text-white">{aiDailyChallenge.question}</p>
           {aiDailyChallenge.hint&&<p className="text-xs text-slate-400">提示：{aiDailyChallenge.hint}</p>}
           {aiDailyChallenge.focus&&<p className="text-[10px] text-slate-500">練習重點：{aiDailyChallenge.focus}</p>}
           <div className="rounded-xl border border-violet-500/20 bg-violet-500/[.05] p-3 space-y-2">
-            <p className="text-xs font-bold text-violet-200">提交後要產生哪些分析？（可複選）</p>
+            <p className="text-xs font-bold text-violet-200">選擇要生成的版本／分析（可複選）</p>
             {[
               {key:'revise',title:'我寫翻譯，請 AI 批改',desc:'評分、逐句修正，說明文法與用字。'},
-              {key:'model',title:'最簡潔道地的滿分寫法',desc:'提供精準、自然、完整且不冗贅的參考譯文。'},
-              {key:'essay',title:'高分學測作文用字／句型',desc:'整理較有層次的詞彙、搭配詞與句型，解釋用法。'}
+              {key:'model',title:'最簡單用字：滿分自然譯法（直接生成）',desc:'不必先作答，直接提供精簡、道地、資訊完整的版本與關鍵拆解。'},
+              {key:'essay',title:'作文高分用字／句型（直接生成）',desc:'不必先作答，提供高分版本、多種替換字的語氣與搭配差異，以及可遷移句型。'}
             ].map(mode=><label key={mode.key} className="flex items-start gap-2 rounded-lg bg-white/[.025] p-2.5 cursor-pointer">
-              <input type="checkbox" checked={aiTranslationModes.includes(mode.key)} onChange={e=>setAiTranslationModes(prev=>e.target.checked?[...prev,mode.key]:prev.filter(key=>key!==mode.key))} className="mt-0.5 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
+              <input type="checkbox" checked={aiTranslationModes.includes(mode.key)} onChange={e=>updateTranslationModes(e.target.checked?[...aiTranslationModes,mode.key]:aiTranslationModes.filter(key=>key!==mode.key))} className="mt-0.5 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
               <span><span className="block text-xs font-semibold text-slate-100">{mode.title}</span><span className="mt-0.5 block text-[10px] leading-relaxed text-slate-500">{mode.desc}</span></span>
             </label>)}
           </div>
-          <textarea value={aiTranslationAnswer} onChange={e=>setAiTranslationAnswer(e.target.value)} rows="3" placeholder="在這裡輸入你的翻譯……" className="w-full rounded-xl border border-gray-700 bg-gray-950 p-3 text-sm text-white outline-none focus:border-violet-500 resize-y"></textarea>
-          <button disabled={aiBusy||!aiTranslationModes.length} onClick={gradeAiDailyAnswer} className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在分析……':'提交翻譯並產生所選分析'}</button>
+          {aiTranslationModes.includes('revise')?<textarea value={aiTranslationAnswer} onChange={e=>updateTranslationAnswer(e.target.value)} rows="3" placeholder="在這裡輸入你的翻譯……" className="w-full rounded-xl border border-gray-700 bg-gray-950 p-3 text-sm text-white outline-none focus:border-violet-500 resize-y"></textarea>:<p className="rounded-lg border border-sky-500/20 bg-sky-500/[.04] p-3 text-[11px] leading-relaxed text-sky-200">目前只選擇直接生成模式，不需要先輸入作答。AI 會直接提供所選版本與詳細解析。</p>}
+          <button disabled={aiBusy||!aiTranslationModes.length||(aiTranslationModes.includes('revise')&&!aiTranslationAnswer.trim())} onClick={gradeAiDailyAnswer} className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在分析……':aiTranslationModes.includes('revise')?'提交翻譯並產生所選分析':'直接生成所選版本與解析'}</button>
           {currentTranslationGrade&&(
             <div className="space-y-3 border-t border-white/10 pt-3">
               {currentTranslationReview&&(
@@ -1484,6 +1484,15 @@ return(
               )}
               <button onClick={()=>toggleTranslationFavorite(aiDailyChallenge)} className={'w-full rounded-xl border px-3 py-2.5 text-xs font-bold '+(aiDailyChallenge.favorite?'border-amber-500/50 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300')}>{aiDailyChallenge.favorite?'★ 已收藏這份翻譯紀錄（點擊取消）':'☆ 收藏這份翻譯紀錄'}</button>
             </div>
+          <div className="border-t border-white/10 pt-3 space-y-3">
+            <div><h4 className="text-xs font-bold text-violet-200">延伸討論</h4><p className="mt-1 text-[10px] text-slate-500">可追問用字差異、要求替換句型或請 AI 改寫某個片段；對話會保留在這道題目中。</p></div>
+            {(aiDailyChallenge.discussion||[]).map((message,index)=><div key={index} className={'rounded-xl p-3 '+(message.role==='user'?'ml-5 bg-sky-500/[.08] border border-sky-500/15':'mr-3 bg-violet-500/[.07] border border-violet-500/15')}>
+              <p className={'text-[10px] font-bold mb-1 '+(message.role==='user'?'text-sky-300':'text-violet-300')}>{message.role==='user'?'你的追問':'AI 討論'}</p>
+              <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-200">{message.content}</p>
+            </div>)}
+            <textarea value={translationChatInput} onChange={e=>setTranslationChatInput(e.target.value)} rows="2" placeholder="例如：這裡有哪些更自然的替換字？請比較語氣與搭配。" className="w-full rounded-xl border border-gray-700 bg-gray-950 p-3 text-sm text-white outline-none focus:border-violet-500 resize-y"></textarea>
+            <button disabled={aiBusy||!translationChatInput.trim()} onClick={sendTranslationDiscussion} className="w-full rounded-xl border border-violet-500/40 bg-violet-600/20 px-4 py-3 text-xs font-bold text-violet-100 disabled:opacity-40">{aiBusy?'AI 思考中……':'送出追問 ↗'}</button>
+          </div>
           )}
         </div>
       )}
@@ -1504,6 +1513,7 @@ return(
             {item.grade?.studentReview?.reference&&<><p className="mt-2 text-[10px] text-slate-500">參考翻譯</p><p className="text-xs text-slate-200">{item.grade.studentReview.reference}</p></>}
             {item.grade?.idealTranslation?.translation&&<><p className="mt-2 text-[10px] text-slate-500">滿分寫法</p><p className="text-xs text-slate-200">{item.grade.idealTranslation.translation}</p></>}
             {item.grade?.highScoreWriting?.translation&&<><p className="mt-2 text-[10px] text-slate-500">高分寫法</p><p className="text-xs text-slate-200">{item.grade.highScoreWriting.translation}</p></>}
+            {(item.discussion||[]).length>0&&<div className="mt-2 border-t border-white/10 pt-2"><p className="text-[10px] text-slate-500">延伸討論紀錄</p>{item.discussion.map((message,i)=><p key={i} className="mt-1 text-xs text-slate-300"><strong>{message.role==='user'?'我':'AI'}：</strong>{message.content}</p>)}</div>}
             <button onClick={()=>toggleTranslationFavorite(item)} className="mt-2 text-[10px] text-amber-300">取消收藏</button>
           </details>)}
         </div>}
