@@ -901,7 +901,7 @@ const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0
     }).filter(event=>event.at).sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
     const backup={
       format:'lexicon-studio-progress-backup',
-      version:5,
+      version:6,
       exportedAt:new Date().toISOString(),
       learningRecords:records,
       reviewHistory,
@@ -1876,6 +1876,7 @@ return(
   </div>}
 </div>
 
+{reviewModeType!=='anki'&&(
 <div>
 <label className="text-xs font-semibold text-gray-300 block mb-2">複習張數：</label>  
 <div className="flex items-center gap-3 bg-gray-900/60 p-3 rounded-xl border border-gray-800">  
@@ -1887,6 +1888,8 @@ return(
 </div>  
 </div>  
   
+)}
+
 <div>  
 <label className="text-xs font-semibold text-gray-300 block mb-2">3. 複習模式：</label>  
 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">  
@@ -1899,8 +1902,8 @@ return(
 <div className="text-[11px] text-gray-400 leading-normal">依熟練度、歷史答題與複習間隔動態抽卡，避免短時間重複出現。</div>  
 </button>
 <button type="button" onClick={()=>setReviewModeType('anki')} className={`p-3 rounded-xl border text-left transition-all ${reviewModeType==='anki'?'bg-indigo-950/80 border-indigo-500 text-white shadow-md':'bg-gray-900/60 border-gray-800 text-gray-400 hover:bg-gray-900'}`}>
-<div className="text-xs font-bold text-indigo-300 mb-1">🧠 Anki 張數間隔模式</div>
-<div className="text-[11px] text-gray-400 leading-normal">依評價安排幾張其他卡片後再次出現，不使用分鐘倒數。</div>
+<div className="text-xs font-bold text-indigo-300 mb-1">🧠 Anki FSRS 時間排程</div>
+<div className="text-[11px] text-gray-400 leading-normal">採用 FSRS-6，依每張卡的記憶狀態安排下次複習時間。</div>
 </button>
 </div>
 </div>  
@@ -1920,7 +1923,7 @@ return(
 
 )}
 {reviewModeType==="anki"&&<div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3 space-y-3">
-  <div className="text-xs font-semibold text-gray-200">Anki 每日學習上限</div>
+  <div className="text-xs font-semibold text-gray-200">Anki FSRS-6 排程設定</div>
   <div className="grid grid-cols-2 gap-3">
     <label className="block text-[11px] text-gray-400">每日新卡
       <input type="number" min="0" max="500" value={ankiSettings.newCardsPerDay} onChange={e=>updateAnkiSetting("newCardsPerDay",e.target.value)} className="mt-1 w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-sm text-white text-center focus:outline-none focus:border-indigo-500 font-mono"/>
@@ -1929,10 +1932,15 @@ return(
       <input type="number" min="0" max="500" value={ankiSettings.reviewsPerDay} onChange={e=>updateAnkiSetting("reviewsPerDay",e.target.value)} className="mt-1 w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-sm text-white text-center focus:outline-none focus:border-indigo-500 font-mono"/>
     </label>
   </div>
-  <div className="rounded-lg border border-gray-800 bg-gray-950/70 px-3 py-2 text-[11px] text-gray-400">
-    今日進度：新卡 <strong className="text-indigo-300">{Number(todayAnkiStats.newCount)||0}/{ankiSettings.newCardsPerDay}</strong> 張・複習 <strong className="text-emerald-300">{Number(todayAnkiStats.reviewCount)||0}/{ankiSettings.reviewsPerDay}</strong> 張<br/>累計 Anki 評分：<strong className="text-violet-300">{ankiReviewCounter}</strong> 次
+  <div>
+    <label className="block text-[11px] text-gray-400">目標記憶保留率（%）
+      <input type="number" min="80" max="97" step="1" value={Math.round((Number(ankiSettings.desiredRetention)||0.9)*100)} onChange={e=>updateAnkiRetention(e.target.value)} className="mt-1 w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-sm text-white text-center focus:outline-none focus:border-indigo-500 font-mono"/>
+    </label>
   </div>
-  <p className="text-[10px] leading-relaxed text-gray-500">每日上限只影響 Anki 模式。再次出現的時機以完成其他卡片的數量計算。</p>
+  <div className="rounded-lg border border-gray-800 bg-gray-950/70 px-3 py-2 text-[11px] text-gray-400">
+    今日進度：新卡 <strong className="text-indigo-300">{Number(todayAnkiStats.newCount)||0}/{ankiSettings.newCardsPerDay}</strong> 張・複習 <strong className="text-emerald-300">{Number(todayAnkiStats.reviewCount)||0}/{ankiSettings.reviewsPerDay}</strong> 張
+  </div>
+  <p className="text-[10px] leading-relaxed text-gray-500">使用 FSRS-6 預設參數與短期學習步驟（1 分鐘、10 分鐘），目標保留率預設 90%。Hard 代表想起來但較吃力；完全忘記請選 Again。</p>
 </div>}
 
 <div>
@@ -1971,7 +1979,7 @@ return(
 {mainMode==='review_done'&&(  
 <div className="bg-[#131825] border border-indigo-900/60 rounded-2xl p-8 my-auto text-center shadow-2xl space-y-5 animate-fade-in">  
 <div className="text-6xl animate-bounce">🎉</div>  
-<div><h2 className="text-2xl font-extrabold text-white tracking-wide mb-2">本次複習完成</h2><p className="text-xs text-indigo-300">{reviewModeType==='single'?'您已完成本次所有複習卡片！':reviewModeType==='anki'?'目前沒有已到達再次出現張數的卡片；未到期卡片會保留排程。':'本輪已完成可抽取的卡片。'}</p></div>  
+<div><h2 className="text-2xl font-extrabold text-white tracking-wide mb-2">本次複習完成</h2><p className="text-xs text-indigo-300">{reviewModeType==='single'?'您已完成本次所有複習卡片！':reviewModeType==='anki'?'目前沒有到期卡片；未到期卡片會依 FSRS 排程在之後出現。':'本輪已完成可抽取的卡片。'}</p></div>  
 <div className="bg-gray-900/80 p-4 rounded-xl border border-gray-800 text-xs text-gray-300 space-y-2">  
 <div className="flex justify-between border-b border-gray-800 pb-2"><span>本次安排卡片：</span><span className="font-mono text-indigo-400 font-bold">{reviewQueue.length} 張</span></div>  
 <div className="flex justify-between pt-1"><span>累計回答次數：</span><span className="font-mono text-emerald-400 font-bold">{reviewCompletedCount} 次</span></div>  
@@ -1987,7 +1995,7 @@ return(
 {mainMode==='review_active'&&(  
 <div className="bg-[#131825] rounded-2xl p-4 mb-4 border border-indigo-900/50 shadow-md">  
 <div className="flex justify-between items-center text-xs text-indigo-300 font-semibold mb-2">  
-<span className="flex items-center gap-1.5"><span className="bg-indigo-900/60 px-2 py-0.5 rounded border border-indigo-700/50">{reviewModeType==="single"?"🏆 單次闖關":reviewModeType==="endless"?"♾️ 無盡循環":"🧠 Anki 張數間隔"}</span></span>  
+<span className="flex items-center gap-1.5"><span className="bg-indigo-900/60 px-2 py-0.5 rounded border border-indigo-700/50">{reviewModeType==="single"?"🏆 單次闖關":reviewModeType==="endless"?"♾️ 無盡循環":"🧠 Anki FSRS"}</span></span>  
 <button onClick={()=>setMainMode('review_setup')} className="text-[11px] text-gray-400 hover:text-white px-2 py-0.5 rounded border border-gray-700 bg-gray-900/60 transition-colors">⏹️ 結束複習</button>  
 </div>  
 <div className="h-2 w-full bg-gray-800 rounded-full mb-2 overflow-hidden"><div className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-300 ease-out" style={{width:`${progressPercentage}%`}}></div></div>  
@@ -2069,10 +2077,10 @@ return(
 </div>  
   
 <div className="grid grid-cols-4 gap-1.5 mt-4 pt-2 border-t border-gray-800">  
-<button onClick={e=>{e.stopPropagation();handleRate('red',currentWord.id)}} className="py-2.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="沒聽過/完全不記得">🔴 陌生</button>  
-<button onClick={e=>{e.stopPropagation();handleRate('yellow',currentWord.id)}} className="py-2.5 rounded-xl bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 border border-amber-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="不太記得意思">🟡 生疏</button>  
-<button onClick={e=>{e.stopPropagation();handleRate('green',currentWord.id)}} className="py-2.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="掌握部分字義，有些不清楚">🟢 熟練</button>  
-<button onClick={e=>{e.stopPropagation();handleRate('blue',currentWord.id)}} className="py-2.5 rounded-xl bg-blue-950/60 hover:bg-blue-900/80 text-blue-300 border border-blue-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="完全掌握，能馬上秒答">🔵 精通</button>  
+<button onClick={e=>{e.stopPropagation();handleRate('red',currentWord.id)}} className="py-2.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="沒聽過/完全不記得（Again）">🔴 陌生</button>  
+<button onClick={e=>{e.stopPropagation();handleRate('yellow',currentWord.id)}} className="py-2.5 rounded-xl bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 border border-amber-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="想起來了，但很吃力（Hard）；若完全忘記，請選陌生（Again）">🟡 生疏</button>  
+<button onClick={e=>{e.stopPropagation();handleRate('green',currentWord.id)}} className="py-2.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="正常想起來（Good）">🟢 熟練</button>  
+<button onClick={e=>{e.stopPropagation();handleRate('blue',currentWord.id)}} className="py-2.5 rounded-xl bg-blue-950/60 hover:bg-blue-900/80 text-blue-300 border border-blue-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="毫不費力地想起來（Easy）">🔵 精通</button>  
 </div>  
 </div>  
   
