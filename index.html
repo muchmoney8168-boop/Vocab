@@ -1160,7 +1160,7 @@ const generateAiDailyRoot=async()=>{
     const stamp=Date.now();
     const root={date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),locked:false,updatedAt:Date.now(),
       words:(Array.isArray(result.words)?result.words:[]).slice(0,10).map((item,index)=>({
-        id:'daily_root_'+stamp+'_'+index,en:String(item.en||'').trim(),pos:String(item.pos||'').trim(),zh:String(item.zh||'').trim(),example:String(item.example||'').trim(),note:String(item.note||'').trim()
+        id:'daily_root_'+stamp+'_'+index,en:String(item.en||'').trim(),pos:String(item.pos||'').trim(),zh:String(item.zh||'').trim(),example:String(item.example||'').trim(),note:String(item.note||'').trim(),memory:String(item.memory||item.mem||'').trim()
       })).filter(item=>item.en&&!isBasicRootWord(item.en))};
     if(!root.root||!root.words.length)throw new Error('AI 沒有產生足夠的中高階衍生詞；請重新產生。');
     root.selectedIds=root.words.map(item=>item.id);
@@ -1192,8 +1192,8 @@ const saveDailyPhraseCards=()=>{
 const saveDailyRootCards=()=>{
   const selected=(aiDailyRoot?.words||[]).filter(item=>aiRootSelectedIds.includes(item.id)).map(item=>({
     id:item.id,en:item.en,pos:item.pos,zh:item.zh,ex:item.example,
-    root:aiDailyRoot.root+'（'+aiDailyRoot.rootMeaning+'）',
-    mem:item.note||aiDailyRoot.explanation,synonyms:[],antonyms:[],collocations:[],cardType:'word'
+    root:aiDailyRoot.root+'（'+aiDailyRoot.rootMeaning+'）'+(item.note?'；'+item.note:''),
+    mem:item.memory||item.note||aiDailyRoot.explanation,synonyms:[],antonyms:[],collocations:[],cardType:'word'
   }));
   return saveAiDraftsToBook(selected,'每日字根單字');
 };
@@ -1592,7 +1592,8 @@ return(
             <input type="checkbox" checked={aiRootSelectedIds.includes(item.id)} onChange={e=>updateDailySelection('root',e.target.checked?[...aiRootSelectedIds,item.id]:aiRootSelectedIds.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
             <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline gap-2"><span className="text-sm font-bold text-white">{item.en}</span>{item.pos&&<span className="text-[10px] italic text-slate-500">{item.pos}</span>}</span>
               <span className="mt-1 block text-xs text-emerald-300">{item.zh}</span>
-              {item.note&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-400">{item.note}</span>}
+              {item.note&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-400">構詞拆解：{item.note}</span>}
+              {item.memory&&<span className="mt-1 block text-[11px] leading-relaxed text-amber-200">記憶聯想：{item.memory}</span>}
               {item.example&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-500">{item.example.replace(/<br\s*\/?>/gi,' / ')}</span>}
             </span>
           </label>)}
