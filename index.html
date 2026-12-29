@@ -254,7 +254,6 @@ const chooseAnkiNextWord=(pool,records,counter,dailyStats,settings)=>{
 };
 
 function FlashcardApp(){
-const initialLearningRef=
 const initialLearningRef=useRef(null);
 if(!initialLearningRef.current)initialLearningRef.current=buildLearningState(loadLearningRecords());
 const initialLearning=initialLearningRef.current;
@@ -602,7 +601,7 @@ const handleNext=()=>{
   }else if(mainMode==="review_active")advanceReview();
 };
 
-const handlePrev=()=>{const handlePrev=()=>{  
+const handlePrev=()=>{  
 if(mainMode==='bank'){  
 if(currentIndex>0){setIsFlipped(false);setTimeout(()=>setCurrentIndex(prev=>prev-1),120)}  
 }else if(mainMode==='review_active'&&reviewIndex>0){  
@@ -1845,7 +1844,7 @@ return(
 <div className="text-xs font-bold text-indigo-300 mb-1">♾️️ 無盡循環模式</div>  
 <div className="text-[11px] text-gray-400 leading-normal">依熟練度、歷史答題與複習間隔動態抽卡，避免短時間重複出現。</div>  
 </button>
-<button type="button" onClick={()=>setReviewModeType('anki')} className={\`p-3 rounded-xl border text-left transition-all \${reviewModeType==='anki'?'bg-indigo-950/80 border-indigo-500 text-white shadow-md':'bg-gray-900/60 border-gray-800 text-gray-400 hover:bg-gray-900'}\`}>
+<button type="button" onClick={()=>setReviewModeType('anki')} className={`p-3 rounded-xl border text-left transition-all ${reviewModeType==='anki'?'bg-indigo-950/80 border-indigo-500 text-white shadow-md':'bg-gray-900/60 border-gray-800 text-gray-400 hover:bg-gray-900'}`}>
 <div className="text-xs font-bold text-indigo-300 mb-1">🧠 Anki 張數間隔模式</div>
 <div className="text-[11px] text-gray-400 leading-normal">依評價安排幾張其他卡片後再次出現，不使用分鐘倒數。</div>
 </button>
