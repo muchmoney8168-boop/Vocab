@@ -201,7 +201,60 @@ const normalizeLearningRecord=record=>({...EMPTY_LEARNING_RECORD,...(record||{})
 const buildLearningState=records=>{const starred={},specialStarred={},mastery={},lastReviewedAt={},stats={red:0,yellow:0,green:0,blue:0};Object.entries(records).forEach(([id,raw])=>{const r=normalizeLearningRecord(raw);if(r.yellowStar||r.blueStar)starred[id]={yellow:!!r.yellowStar,blue:!!r.blueStar};if(r.specialStar)specialStarred[id]=true;if(r.mastery)mastery[id]=r.mastery;if(r.lastReviewedAt)lastReviewedAt[id]=r.lastReviewedAt;stats.red+=Number(r.red)||0;stats.yellow+=Number(r.yellow)||0;stats.green+=Number(r.green)||0;stats.blue+=Number(r.blue)||0;});return{starred,specialStarred,mastery,lastReviewedAt,stats};};
 
 
-function FlashcardApp(){  
+// 舊無盡循環模式的權重抽卡邏輯，完整保留原本熟練度、近期表現與冷卻策略。
+const getCardPriority=(word,records,now=Date.now())=>{
+  const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);
+  const record=normalizeLearningRecord(records[key]);
+  const history=Array.isArray(record.history)?record.history:[];
+  const score=record.masteryScore!==null&&record.masteryScore!==undefined&&Number.isFinite(Number(record.masteryScore))?Number(record.masteryScore):MASTERY_BASE_SCORE[record.mastery]||20;
+  let priority=1.2+(100-score)/18;
+  const recent=history.slice(-5);
+  const recentRed=recent.filter(e=>e.rating==="red").length;
+  const recentYellow=recent.filter(e=>e.rating==="yellow").length;
+  priority+=recentRed*1.7+recentYellow*.65;
+  const last=Number(record.lastReviewedAt)||0;
+  if(last){const days=Math.max(0,(now-last)/86400000);priority+=Math.min(3,Math.log2(days+1)*.8);}
+  else priority+=1.5;
+  return Math.max(.2,Math.min(18,priority));
+};
+const chooseWeightedWord=(pool,records,recentKeys=[])=>{
+  if(!pool.length)return null;
+  const recent=new Set(recentKeys.slice(-Math.min(8,Math.max(0,pool.length-1))));
+  let candidates=pool.filter(w=>!recent.has(String(w.__bookId||BUILTIN_BOOK_ID)+"::"+String(w.id)));
+  if(!candidates.length)candidates=pool.filter(w=>!recentKeys.length||String(w.__bookId||BUILTIN_BOOK_ID)+"::"+String(w.id)!==recentKeys[recentKeys.length-1]);
+  if(!candidates.length)candidates=pool;
+  const weights=candidates.map(w=>getCardPriority(w,records));
+  const total=weights.reduce((a,b)=>a+b,0);let pick=Math.random()*total;
+  for(let i=0;i<candidates.length;i++){pick-=weights[i];if(pick<=0)return candidates[i];}
+  return candidates[candidates.length-1];
+};
+// Count-based Anki queue: a card becomes eligible after the specified number of other Anki answers.
+const chooseAnkiNextWord=(pool,records,counter,dailyStats,settings)=>{
+  const today=dailyStats[localDayKey()]||{};
+  const reviewRemaining=Math.max(0,(Number(settings.reviewsPerDay)||0)-(Number(today.reviewCount)||0));
+  const newRemaining=Math.max(0,(Number(settings.newCardsPerDay)||0)-(Number(today.newCount)||0));
+  if(reviewRemaining>0){
+    const due=pool.map(word=>{
+      const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);
+      const record=normalizeLearningRecord(records[key]);
+      return {word,record,due:Number(record.ankiDueAtCounter)};
+    }).filter(item=>Number.isFinite(item.due)&&item.due<=counter)
+      .sort((a,b)=>a.due-b.due);
+    if(due.length)return due[0].word;
+  }
+  if(newRemaining>0){
+    const fresh=pool.filter(word=>{
+      const key=String(word.__bookId||BUILTIN_BOOK_ID)+"::"+String(word.id);
+      const record=normalizeLearningRecord(records[key]);
+      return record.ankiInterval===null||record.ankiInterval===undefined;
+    });
+    if(fresh.length)return shuffleArray(fresh)[0];
+  }
+  return null;
+};
+
+function FlashcardApp(){
+const initialLearningRef=
 const initialLearningRef=useRef(null);
 if(!initialLearningRef.current)initialLearningRef.current=buildLearningState(loadLearningRecords());
 const initialLearning=initialLearningRef.current;
@@ -526,19 +579,30 @@ if(bankStarFilter.blue&&!star.blue)return false;
 return true;
 });
   
+const rememberCurrentReviewCard=()=>{
+  const word=reviewQueue[reviewIndex];if(!word)return;
+  const key=learningKey(word.id,word.__bookId||activeBookId);
+  recentReviewKeysRef.current=[...recentReviewKeysRef.current,key].slice(-12);
+};
 const advanceReview=()=>{
   if(reviewIndex<reviewQueue.length-1){
-    setIsFlipped(false);
-    setTimeout(()=>setReviewIndex(prev=>prev+1),120);
-  }else setMainMode("review_done");
+    rememberCurrentReviewCard();setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);return;
+  }
+  if(reviewModeType==="single"||reviewModeType==="anki")return;
+  rememberCurrentReviewCard();
+  const next=chooseWeightedWord(reviewPoolRef.current,loadLearningRecords(),recentReviewKeysRef.current);
+  if(!next)return;
+  const key=learningKey(next.id,next.__bookId||activeBookId);
+  recentReviewKeysRef.current=[...recentReviewKeysRef.current,key].slice(-12);
+  setReviewQueue(prev=>[...prev,next]);setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);
 };
 const handleNext=()=>{
-  if(mainMode==='bank'){
+  if(mainMode==="bank"){
     if(currentIndex<bankFilteredWords.length-1){setIsFlipped(false);setTimeout(()=>setCurrentIndex(prev=>prev+1),120);}
-  }else if(mainMode==='review_active')advanceReview();
+  }else if(mainMode==="review_active")advanceReview();
 };
 
-const handlePrev=()=>{  
+const handlePrev=()=>{const handlePrev=()=>{  
 if(mainMode==='bank'){  
 if(currentIndex>0){setIsFlipped(false);setTimeout(()=>setCurrentIndex(prev=>prev-1),120)}  
 }else if(mainMode==='review_active'&&reviewIndex>0){  
@@ -642,110 +706,119 @@ setNotice(`✅ 已新增單字書「${title}」，共 ${normalized.length} 個�
 reader.readAsText(file);event.target.value='';  
 };  
   
-const handleRate=async(level,currentWordId)=>{
-  if(currentWordId===undefined||currentWordId===null)return;
-  let bundle=null;
-  try{
-    bundle=await window.vocabFsrsPromise;
-    if(!bundle?.scheduler)throw new Error("FSRS 複習模組尚未載入");
-  }catch(error){
-    console.error("FSRS 評分失敗：",error);
-    setNotice("間隔複習模組載入失敗，請確認網路後重新整理再試。");
-    return;
+const handleRate=(level,currentWordId)=>{
+  let savedRecords=null;
+  if(currentWordId!==undefined&&currentWordId!==null){
+    const currentBookId=mainMode==="review_active"?(reviewQueue[reviewIndex]?.__bookId||activeBookId):activeBookId;
+    const now=Date.now(),records=loadLearningRecords(),key=learningKey(currentWordId,currentBookId),old=normalizeLearningRecord(records[key]);
+    const history=Array.isArray(old.history)?old.history:[];
+    const previousLevel=old.mastery||null;
+    let score=old.masteryScore!==null&&old.masteryScore!==undefined&&Number.isFinite(Number(old.masteryScore))?Number(old.masteryScore):(previousLevel?MASTERY_BASE_SCORE[previousLevel]:null);
+    if(score===null)score=MASTERY_BASE_SCORE[level];
+    else{
+      const lastEvent=history[history.length-1],previousReviewAt=lastEvent?.at||old.lastReviewedAt;
+      const gap=previousReviewAt?now-(Number(previousReviewAt)||now):Infinity;
+      const evidenceFactor=gap<10*60*1000?.35:gap<24*60*60*1000?.65:gap>=3*24*60*60*1000?1.15:1;
+      score=clampScore(score+({red:-12,yellow:-5,green:5,blue:9}[level]||0)*evidenceFactor);
+    }
+    const mastery=resolveMastery(score,previousLevel||level);
+    const event={rating:level,at:now,scoreAfter:score,masteryAfter:mastery};
+    let updated={...old,[level]:(Number(old[level])||0)+1,mastery,masteryScore:score,lastReviewedAt:now,history:[...history,event].slice(-200)};
+    if(mainMode==="review_active"&&reviewModeType==="anki"){
+      const previousInterval=Math.max(0,Number(old.ankiInterval)||0);
+      const nextInterval=level==="red"?2:level==="yellow"?Math.max(4,Math.ceil(previousInterval*1.3)):level==="green"?Math.max(8,Math.ceil(previousInterval*2)):Math.max(16,Math.ceil(previousInterval*3));
+      const nextCounter=loadAnkiCounter()+1;
+      const wasNew=old.ankiInterval===null||old.ankiInterval===undefined;
+      updated={...updated,ankiInterval:nextInterval,ankiDueAtCounter:nextCounter+nextInterval};
+      try{localStorage.setItem(ANKI_COUNTER_KEY,String(nextCounter));}catch(error){console.error("儲存 Anki 計數失敗：",error);}
+      setAnkiReviewCounter(nextCounter);
+      const daily=loadAnkiDailyStats(),day=localDayKey();
+      const entry={newCount:Number(daily[day]?.newCount)||0,reviewCount:Number(daily[day]?.reviewCount)||0};
+      if(wasNew)entry.newCount++;else entry.reviewCount++;
+      const nextDaily={...daily,[day]:entry};
+      try{localStorage.setItem(ANKI_DAILY_KEY,JSON.stringify(nextDaily));}catch(error){console.error("儲存 Anki 每日進度失敗：",error);}
+      setAnkiDailyStats(nextDaily);
+    }
+    records[key]=updated;
+    saveLearningRecords(records);savedRecords=records;
+    setCardMastery(prev=>({...prev,[key]:mastery}));setLastReviewedAt(prev=>({...prev,[key]:now}));
   }
-  const bookId=mainMode==="review_active"?(reviewQueue[reviewIndex]?.__bookId||activeBookId):activeBookId;
-  const now=Date.now(),records=loadLearningRecords(),key=learningKey(currentWordId,bookId),old=normalizeLearningRecord(records[key]);
-  const history=Array.isArray(old.history)?old.history:[];
-  const previousCard=getFsrsCardFromRecord(bundle.scheduler,old,key,now);
-  const previousState=Number(previousCard.state);
-  const grade=({red:bundle.Rating.Again,yellow:bundle.Rating.Hard,green:bundle.Rating.Good,blue:bundle.Rating.Easy})[level];
-  if(grade===undefined){setNotice("無法辨識這次的評價。");return;}
-  let result;
-  try{result=bundle.scheduler.review({card:previousCard,grade,now:new Date(now)});}
-  catch(error){console.error("FSRS 排程計算失敗：",error);setNotice("這張卡的排程計算失敗，請重新整理後再試。");return;}
-  const previousLevel=old.mastery||null;
-  let score=old.masteryScore!==null&&old.masteryScore!==undefined&&Number.isFinite(Number(old.masteryScore))?Number(old.masteryScore):(previousLevel?MASTERY_BASE_SCORE[previousLevel]:null);
-  if(score===null)score=MASTERY_BASE_SCORE[level];
-  else{
-    const lastEvent=history[history.length-1],previousAt=lastEvent?.at||old.lastReviewedAt;
-    const gap=previousAt?now-(Number(previousAt)||now):Infinity;
-    const factor=gap<10*60*1000?.35:gap<24*60*60*1000?.65:gap>=3*24*60*60*1000?1.15:1;
-    score=clampScore(score+({red:-12,yellow:-5,green:5,blue:9}[level]||0)*factor);
-  }
-  const mastery=resolveMastery(score,previousLevel||level),nextCard=serializeFsrsCard(result.card);
-  const event={rating:level,grade,at:now,scoreAfter:score,masteryAfter:mastery,fsrsStateAfter:Number(result.card.state),scheduledDays:Number(result.card.scheduledDays)||0,dueAt:nextCard.dueAt};
-  records[key]={...old,[level]:(Number(old[level])||0)+1,mastery,masteryScore:score,lastReviewedAt:now,history:[...history,event].slice(-200),fsrsCard:nextCard};
-  saveLearningRecords(records);
-  setCardMastery(prev=>({...prev,[key]:mastery}));
-  setLastReviewedAt(prev=>({...prev,[key]:now}));
-  setStats(prev=>({...prev,[level]:(Number(prev[level])||0)+1}));
-  const daily=loadFsrsDailyStats(),day=localDayKey();
-  const entry={newCount:Number(daily[day]?.newCount)||0,reviewCount:Number(daily[day]?.reviewCount)||0};
-  if(previousState===bundle.State.New)entry.newCount++;else entry.reviewCount++;
-  const nextDaily={...daily,[day]:entry};
-  try{localStorage.setItem(FSRS_DAILY_KEY,JSON.stringify(nextDaily));}catch(error){console.error("儲存每日複習次數失敗：",error);}
-  setFsrsDailyStats(nextDaily);
+  setStats(prev=>({...prev,[level]:prev[level]+1}));
   if(mainMode==="bank")handleNext();
   else if(mainMode==="review_active"){
     setReviewCompletedCount(prev=>prev+1);
-    if(reviewIndex<reviewQueue.length-1){setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);}
-    else setMainMode("review_done");
+    if(reviewIndex<reviewQueue.length-1){
+      rememberCurrentReviewCard();setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);
+    }else if(reviewModeType==="single"){
+      setMainMode("review_done");
+    }else if(reviewModeType==="endless"){
+      rememberCurrentReviewCard();
+      const next=chooseWeightedWord(reviewPoolRef.current,savedRecords||loadLearningRecords(),recentReviewKeysRef.current);
+      if(next){
+        const key=learningKey(next.id,next.__bookId||activeBookId);
+        recentReviewKeysRef.current=[...recentReviewKeysRef.current,key].slice(-12);
+        setReviewQueue(prev=>[...prev,next]);setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);
+      }
+    }else if(reviewModeType==="anki"){
+      const nextCounter=loadAnkiCounter();
+      const next=chooseAnkiNextWord(reviewPoolRef.current,savedRecords||loadLearningRecords(),nextCounter,loadAnkiDailyStats(),ankiSettings);
+      if(next){
+        setReviewQueue(prev=>[...prev,next]);setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);
+      }else setMainMode("review_done");
+    }
   }
 };
-
-
 
 const startReviewSession=async()=>{
   if(crossBookQuiz&&selectedReviewBookIds.length===0){setNotice("請至少選擇一本書。");return;}
   if(!crossBookQuiz&&selectedReviewGroups.length===0){setNotice("請至少選擇一個複習組別！");return;}
-  let bundle=null;
-  try{
-    bundle=await window.vocabFsrsPromise;
-    if(!bundle?.scheduler)throw new Error("FSRS 複習模組尚未載入");
-  }catch(error){
-    console.error("FSRS 載入失敗：",error);
-    setNotice("間隔複習模組載入失敗，請確認網路後重新整理再試。");
-    return;
-  }
   const requestId=++reviewStartRequestRef.current;
-  let allWords=[];
+  let allReviewWords=[];
   if(crossBookQuiz){
     const chunks=await Promise.all(selectedReviewBookIds.map(async bookId=>{
       if(bookId===BUILTIN_BOOK_ID){const data=await loadAllGroups();return data.map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));}
-      const book=books.find(b=>b.id===bookId);
-      return (book?.words||[]).map(w=>({...w,__bookId:bookId,__bookTitle:book.title}));
+      const book=books.find(b=>b.id===bookId);return (book?.words||[]).map(w=>({...w,__bookId:bookId,__bookTitle:book.title}));
     }));
-    allWords=chunks.flat();
+    allReviewWords=chunks.flat();
   }else if(activeBook.id===BUILTIN_BOOK_ID){
-    const numbers=selectedReviewGroups.map(name=>Number(name.replace("Group ",""))).filter(n=>Number.isInteger(n)&&n>=1&&n<=90);
-    if(!numbers.length){setNotice("沒有有效的複習組別！");return;}
-    allWords=await loadGroups(numbers);
-    if(!Array.isArray(allWords))return;
-    allWords=allWords.map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));
-  }else{
-    allWords=(activeBook.words||words).filter(w=>selectedReviewGroups.includes(w.group||"Group 1")).map(w=>({...w,__bookId:activeBookId,__bookTitle:activeBook.title}));
-  }
+    const groupNumbers=selectedReviewGroups.map(name=>Number(name.replace("Group ",""))).filter(n=>Number.isInteger(n)&&n>=1&&n<=90);
+    if(!groupNumbers.length){setNotice("沒有有效的複習組別！");return;}
+    allReviewWords=await loadGroups(groupNumbers);if(!Array.isArray(allReviewWords))return;
+    allReviewWords=allReviewWords.map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));
+  }else allReviewWords=(activeBook.words||words).filter(w=>selectedReviewGroups.includes(w.group||"Group 1")).map(w=>({...w,__bookId:activeBookId,__bookTitle:activeBook.title}));
   if(requestId!==reviewStartRequestRef.current)return;
-  const pool=allWords.filter(word=>{
-    const id=learningKey(word.id,word.__bookId||activeBookId);
-    if(specialStarredCards[id])return false;
-    if(Object.values(reviewMasteries).some(Boolean)){const mastery=cardMastery[id];if(!mastery||!reviewMasteries[mastery])return false;}
-    const star=starredWords[id]||{yellow:false,blue:false};
-    if(reviewStars.yellow&&!star.yellow)return false;
-    if(reviewStars.blue&&!star.blue)return false;
+  let pool=allReviewWords.filter(word=>{
+    const bookId=word.__bookId||activeBookId;
+    if(specialStarredCards[learningKey(word.id,bookId)])return false;
+    if(Object.values(reviewMasteries).some(Boolean)){const mastery=cardMastery[learningKey(word.id,bookId)];if(!mastery||!reviewMasteries[mastery])return false;}
+    const star=starredWords[learningKey(word.id,bookId)]||{yellow:false,blue:false};
+    if(reviewStars.yellow&&!star.yellow)return false;if(reviewStars.blue&&!star.blue)return false;
+    if(useDaysFilter&&reviewDaysInput>0){const last=lastReviewedAt[learningKey(word.id,bookId)];if(last&&(Date.now()-last)/(1000*60*60*24)<reviewDaysInput)return false;}
     return true;
   });
-  if(pool.length===0){setNotice("目前範圍內沒有符合篩選條件的單字。");return;}
-  const queue=buildFsrsQueue(pool,loadLearningRecords(),bundle.scheduler,fsrsSettings,loadFsrsDailyStats(),bundle.State,Date.now());
+  if(pool.length===0){setNotice("沒有符合條件的單字；All+ 目前尚未加入單字資料。");return;}
+  pool=shuffleArray(pool);
+  if(!isInfiniteCount&&reviewCountInput>0)pool=pool.slice(0,Number(reviewCountInput));
   reviewPoolRef.current=pool;
-  if(queue.length===0){
-    setReviewQueue([]);setReviewIndex(0);setReviewCompletedCount(0);setIsFlipped(false);
-    setNotice("目前沒有到期卡片；可能是今日新卡／複習上限已用完，或範圍內的卡片尚未到複習時間。");
-    return;
+  recentReviewKeysRef.current=[];
+  ankiSessionNewKeysRef.current=new Set();
+  const records=loadLearningRecords();
+  if(reviewModeType==="single"){
+    setReviewQueue(pool);
+    setNotice("已載入 "+pool.length+" 張候選卡；每張卡片只會出現一次。");
+  }else if(reviewModeType==="endless"){
+    const first=chooseWeightedWord(pool,records,[]);
+    const firstKey=first?learningKey(first.id,first.__bookId||activeBookId):null;
+    if(firstKey)recentReviewKeysRef.current=[firstKey];
+    setReviewQueue(first?[first]:[]);
+    setNotice("已載入 "+pool.length+" 張候選卡；無盡循環沿用原本的熟練度權重與冷卻抽卡。");
+  }else{
+    const first=chooseAnkiNextWord(pool,records,loadAnkiCounter(),loadAnkiDailyStats(),ankiSettings);
+    setReviewQueue(first?[first]:[]);
+    if(!first){setNotice("目前沒有可安排的 Anki 卡片；可能是每日新卡／複習上限已用完，或尚未有卡片到達再次出現的張數。");return;}
+    setNotice("已啟動 Anki 張數排程；卡片會在完成指定數量的其他卡片後再次出現。");
   }
-  setReviewQueue(queue);setReviewIndex(0);setReviewCompletedCount(0);setIsFlipped(false);setMainMode("review_active");
-  const dueCount=queue.filter(word=>Number(word.__fsrsState)!==bundle.State.New).length;
-  setNotice("已安排 "+dueCount+" 張到期複習卡與 "+(queue.length-dueCount)+" 張新卡；未到期的卡片不會提前重複出現。");
+  setReviewIndex(0);setReviewCompletedCount(0);setIsFlipped(false);setMainMode("review_active");
 };
 
 
