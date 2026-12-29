@@ -559,11 +559,6 @@ if(bankStarFilter.blue&&!star.blue)return false;
 return true;
 });
   
-const rememberCurrentReviewCard=()=>{
-  const word=reviewQueue[reviewIndex];if(!word)return;
-  const key=learningKey(word.id,word.__bookId||activeBookId);
-  recentReviewKeysRef.current=[...recentReviewKeysRef.current,key].slice(-12);
-};
 const advanceReview=()=>{
   if(reviewIndex<reviewQueue.length-1){
     setIsFlipped(false);
@@ -792,6 +787,8 @@ const exportProgressBackup=()=>{
   try{
     const records=JSON.parse(localStorage.getItem(LEARNING_STORAGE_KEY)||'{}')||{};
     const activity=JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};
+    const fsrsDailyStats=JSON.parse(localStorage.getItem(FSRS_DAILY_KEY)||'{}')||{};
+    const fsrsSettings=JSON.parse(localStorage.getItem(FSRS_SETTINGS_KEY)||'null')||FSRS_DEFAULT_SETTINGS;
     const customBooks=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||'[]')||[];
 const aiTranslationHistory=JSON.parse(localStorage.getItem('vocab_ai_translation_history_v1')||'[]')||[];
 const aiDailyTranslation=JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null');
@@ -806,11 +803,13 @@ const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0
     }).filter(event=>event.at).sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
     const backup={
       format:'lexicon-studio-progress-backup',
-      version:3,
+      version:4,
       exportedAt:new Date().toISOString(),
       learningRecords:records,
       reviewHistory,
       dailyActivity:activity,
+       fsrsDailyStats,
+       fsrsSettings,
       customBooks:Array.isArray(customBooks)?customBooks:[],
 aiTranslationHistory:Array.isArray(aiTranslationHistory)?aiTranslationHistory:[],
 aiDailyTranslation,
@@ -845,6 +844,10 @@ const importProgressBackup=async(event)=>{
     const mergedRecords={...currentRecords,...incomingRecords};
     const currentActivity=JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};
     const incomingActivity=backup.dailyActivity&&typeof backup.dailyActivity==='object'?backup.dailyActivity:{};
+     const currentFsrsDaily=JSON.parse(localStorage.getItem(FSRS_DAILY_KEY)||'{}')||{};
+     const incomingFsrsDaily=backup.fsrsDailyStats&&typeof backup.fsrsDailyStats==='object'?backup.fsrsDailyStats:{};
+     const mergedFsrsDaily={...currentFsrsDaily};
+     Object.entries(incomingFsrsDaily).forEach(([day,value])=>{const old=mergedFsrsDaily[day]||{};mergedFsrsDaily[day]={newCount:Math.max(Number(old.newCount)||0,Number(value?.newCount)||0),reviewCount:Math.max(Number(old.reviewCount)||0,Number(value?.reviewCount)||0)};});
     const mergedActivity={...currentActivity};
     Object.entries(incomingActivity).forEach(([day,count])=>{mergedActivity[day]=Math.max(Number(mergedActivity[day])||0,Number(count)||0);});
     const currentBooks=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||'[]')||[];
@@ -858,6 +861,13 @@ const importProgressBackup=async(event)=>{
     if(!window.confirm(`準備匯入備份（${recordCount} 筆字卡紀錄）。\n\n同一張字卡若有重複紀錄，將以備份檔中的資料為準；只有目前存在的紀錄會保留。每日活動次數採較大值，避免重複相加。\n\n是否繼續？`))return;
     localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(mergedRecords));
     localStorage.setItem(DAILY_ACTIVITY_KEY,JSON.stringify(mergedActivity));
+     localStorage.setItem(FSRS_DAILY_KEY,JSON.stringify(mergedFsrsDaily));
+     setFsrsDailyStats(mergedFsrsDaily);
+     if(backup.fsrsSettings&&typeof backup.fsrsSettings==='object'){
+       const importedSettings={...FSRS_DEFAULT_SETTINGS,...backup.fsrsSettings,updatedAt:Date.now()};
+       localStorage.setItem(FSRS_SETTINGS_KEY,JSON.stringify(importedSettings));
+       setFsrsSettings(importedSettings);
+     }
     localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(mergedBooks));
     const state=buildLearningState(mergedRecords);
     setStats(state.stats);setStarredWords(state.starred);setSpecialStarredCards(state.specialStarred);setCardMastery(state.mastery);setLastReviewedAt(state.lastReviewedAt);
@@ -912,6 +922,8 @@ if(backup.aiDailyPhrases){
 const resetApp=()=>{
 if(!window.confirm("確定要清除所有學習紀錄、熟練度、星號與複習歷史嗎？此操作無法復原。"))return;
 localStorage.removeItem(LEARNING_STORAGE_KEY);
+localStorage.removeItem(FSRS_DAILY_KEY);
+setFsrsDailyStats({});
 setCurrentIndex(0);setReviewIndex(0);setIsFlipped(false);
 setStats({red:0,yellow:0,green:0,blue:0});setStarredWords({});setSpecialStarredCards({});setCardMastery({});setLastReviewedAt({});
 setNotice("已清除所有學習進度、歷史記錄與星號標記。單字 JSON 不受影響。");
@@ -1307,6 +1319,7 @@ const masteryBadge={
   blue:{label:'精通',dot:'🔵',classes:'text-blue-300 bg-blue-950/70 border-blue-700/70'}
 }[currentMastery]||null;
 const todayFlipCount=Number(dailyActivity[localDayKey()])||0;
+const todayFsrsStats=fsrsDailyStats[localDayKey()]||{newCount:0,reviewCount:0};
 const totalRatedCount=Object.values(stats).reduce((sum,n)=>sum+(Number(n)||0),0);
 const masteredCount=Object.values(cardMastery).filter(level=>level==='blue'||level==='green').length;
 const greeting=(()=>{const h=new Date().getHours();return h<11?'早安，準備好開始今天的單字旅程嗎？':h<18?'午安，來累積一點學習進度吧。':'晚安，今天也為自己留一點進步。';})();
@@ -1765,44 +1778,23 @@ return(
   </div>}
 </div>
 
-<div>
-<label className="text-xs font-semibold text-gray-300 block mb-2">複習張數：</label>  
-<div className="flex items-center gap-3 bg-gray-900/60 p-3 rounded-xl border border-gray-800">  
-<label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer select-none">  
-<input type="checkbox" checked={isInfiniteCount} onChange={e=>setIsInfiniteCount(e.target.checked)} className="rounded border-gray-700 bg-gray-900 text-indigo-600 focus:ring-0"/>  
-<span className="font-semibold text-indigo-300">無限張數</span>  
-</label>  
-{!isInfiniteCount&&<div className="flex items-center gap-2 ml-auto"><span className="text-xs text-gray-400">自訂張數：</span><input type="number" min="1" max="500" value={reviewCountInput} onChange={e=>setReviewCountInput(Math.max(1,parseInt(e.target.value)||1))} className="w-20 bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-white text-center focus:outline-none focus:border-indigo-500 font-mono"/><span className="text-xs text-gray-400">張</span></div>}  
-</div>  
-</div>  
-  
-<div>  
-<label className="text-xs font-semibold text-gray-300 block mb-2">3. 複習模式：</label>  
-<div className="grid grid-cols-2 gap-2">  
-<button type="button" onClick={()=>setReviewModeType('single')} className={`p-3 rounded-xl border text-left transition-all ${reviewModeType==='single'?'bg-indigo-950/80 border-indigo-500 text-white shadow-md':'bg-gray-900/60 border-gray-800 text-gray-400 hover:bg-gray-900'}`}>  
-<div className="text-xs font-bold text-indigo-300 mb-1">🏆 單次闖關模式</div>  
-<div className="text-[11px] text-gray-400 leading-normal">打亂排序，每張卡片只出現一次，全答完後恭喜過關。</div>  
-</button>  
-<button type="button" onClick={()=>setReviewModeType('endless')} className={`p-3 rounded-xl border text-left transition-all ${reviewModeType==='endless'?'bg-indigo-950/80 border-indigo-500 text-white shadow-md':'bg-gray-900/60 border-gray-800 text-gray-400 hover:bg-gray-900'}`}>  
-<div className="text-xs font-bold text-indigo-300 mb-1">♾️️ 無盡循環模式</div>  
-<div className="text-[11px] text-gray-400 leading-normal">依熟練度、歷史答題與複習間隔動態抽卡，避免短時間重複出現。</div>  
-</button>  
-</div>  
-</div>  
-  
-<div>  
-<label className="text-xs font-semibold text-gray-300 block mb-2">4. 天數過濾：</label>  
-<div className="bg-gray-900/60 p-3 rounded-xl border border-gray-800 flex items-center justify-between gap-2">  
-<label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer select-none">  
-<input type="checkbox" checked={useDaysFilter} onChange={e=>setUseDaysFilter(e.target.checked)} className="rounded border-gray-700 bg-gray-900 text-indigo-600 focus:ring-0"/>  
-<span>複習未複習或未研讀單字</span>  
-</label>  
-{useDaysFilter&&<div className="flex items-center gap-1.5 shrink-0"><input type="number" min="1" max="365" value={reviewDaysInput} onChange={e=>setReviewDaysInput(Math.max(1,parseInt(e.target.value)||1))} className="w-16 bg-gray-950 border border-gray-700 rounded-lg px-2 py-1 text-xs text-white text-center focus:outline-none focus:border-indigo-500 font-mono"/><span className="text-xs text-gray-400">天內未複習</span></div>}  
-</div>  
-</div>  
-  
-<div>  
-<label className="text-xs font-semibold text-gray-300 block mb-2">5. 熟練度等級（可複選，不選即代表不限）：</label>  
+<div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3 space-y-3">
+  <div className="text-xs font-semibold text-gray-200">每日學習上限</div>
+  <div className="grid grid-cols-2 gap-3">
+    <label className="block text-[11px] text-gray-400">每日新卡
+      <input type="number" min="0" max="500" value={fsrsSettings.newCardsPerDay} onChange={e=>updateFsrsSetting("newCardsPerDay",e.target.value)} className="mt-1 w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-sm text-white text-center focus:outline-none focus:border-indigo-500 font-mono"/>
+    </label>
+    <label className="block text-[11px] text-gray-400">每日複習
+      <input type="number" min="0" max="500" value={fsrsSettings.reviewsPerDay} onChange={e=>updateFsrsSetting("reviewsPerDay",e.target.value)} className="mt-1 w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-sm text-white text-center focus:outline-none focus:border-indigo-500 font-mono"/>
+    </label>
+  </div>
+  <div className="rounded-lg border border-gray-800 bg-gray-950/70 px-3 py-2 text-[11px] text-gray-400">
+    今日進度：新卡 <strong className="text-indigo-300">{Number(todayFsrsStats.newCount)||0}/{fsrsSettings.newCardsPerDay}</strong> 張・複習 <strong className="text-emerald-300">{Number(todayFsrsStats.reviewCount)||0}/{fsrsSettings.reviewsPerDay}</strong> 張
+  </div>
+  <p className="text-[10px] leading-relaxed text-gray-500">到期的短期學習卡與正式複習卡會優先出現；未到期的卡片不會提前抽出。設定為 0 即暫停該類卡片。</p>
+</div>
+
+<label className="text-xs font-semibold text-gray-300 block mb-2">熟練度篩選（可複選，不選即不限）：</label>  
 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">  
 {[  
 {key:'red',label:'🔴 陌生',color:'text-rose-400'},  
@@ -1817,7 +1809,7 @@ return(
 </div>  
   
 <div>  
-<label className="text-xs font-semibold text-gray-300 block mb-2">6. 星號標記過濾（可選可不選）：</label>  
+<label className="text-xs font-semibold text-gray-300 block mb-2">星號標記篩選：</label>  
 <div className="grid grid-cols-2 gap-2">  
 <label className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${reviewStars.yellow?'bg-amber-950/40 border-amber-500/60':'bg-gray-900/60 border-gray-800'}`}>  
 <input type="checkbox" checked={reviewStars.yellow} onChange={e=>setReviewStars(prev=>({...prev,yellow:e.target.checked}))} className="rounded border-gray-700 bg-gray-900 text-amber-500 focus:ring-0"/>  
@@ -1837,9 +1829,9 @@ return(
 {mainMode==='review_done'&&(  
 <div className="bg-[#131825] border border-indigo-900/60 rounded-2xl p-8 my-auto text-center shadow-2xl space-y-5 animate-fade-in">  
 <div className="text-6xl animate-bounce">🎉</div>  
-<div><h2 className="text-2xl font-extrabold text-white tracking-wide mb-2">恭喜過關！</h2><p className="text-xs text-indigo-300">您已完成本次所有複習卡片！表現得太棒了！</p></div>  
+<div><h2 className="text-2xl font-extrabold text-white tracking-wide mb-2">本次複習完成</h2><p className="text-xs text-indigo-300">目前到期的卡片已複習完畢；尚未到期的卡片會依排程保留。</p></div>  
 <div className="bg-gray-900/80 p-4 rounded-xl border border-gray-800 text-xs text-gray-300 space-y-2">  
-<div className="flex justify-between border-b border-gray-800 pb-2"><span>本次複習題數：</span><span className="font-mono text-indigo-400 font-bold">{reviewQueue.length} 張</span></div>  
+<div className="flex justify-between border-b border-gray-800 pb-2"><span>本次安排卡片：</span><span className="font-mono text-indigo-400 font-bold">{reviewQueue.length} 張</span></div>  
 <div className="flex justify-between pt-1"><span>累計回答次數：</span><span className="font-mono text-emerald-400 font-bold">{reviewCompletedCount} 次</span></div>  
 </div>  
 <div className="flex flex-col gap-2 pt-2">  
@@ -1853,12 +1845,12 @@ return(
 {mainMode==='review_active'&&(  
 <div className="bg-[#131825] rounded-2xl p-4 mb-4 border border-indigo-900/50 shadow-md">  
 <div className="flex justify-between items-center text-xs text-indigo-300 font-semibold mb-2">  
-<span className="flex items-center gap-1.5"><span className="bg-indigo-900/60 px-2 py-0.5 rounded border border-indigo-700/50">{reviewModeType==='single'?'🏆 單次闖關':'♾️ 無盡循環'}</span></span>  
+<span className="flex items-center gap-1.5"><span className="bg-indigo-900/60 px-2 py-0.5 rounded border border-indigo-700/50">🧠 間隔複習</span></span>  
 <button onClick={()=>setMainMode('review_setup')} className="text-[11px] text-gray-400 hover:text-white px-2 py-0.5 rounded border border-gray-700 bg-gray-900/60 transition-colors">⏹️ 結束複習</button>  
 </div>  
 <div className="h-2 w-full bg-gray-800 rounded-full mb-2 overflow-hidden"><div className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-300 ease-out" style={{width:`${progressPercentage}%`}}></div></div>  
 <div className="flex justify-between items-center text-xs text-gray-400 font-medium">  
-<span>{reviewModeType==='single'?`進度 (${reviewIndex+1} / ${reviewQueue.length})`:`已完成 ${reviewCompletedCount} 次 (當前第 ${reviewIndex+1} / ${reviewQueue.length} 張)`}</span>  
+<span>{ "進度 (" + (reviewIndex+1) + " / " + reviewQueue.length + ")" }</span>  
 <div className="flex items-center gap-2 font-mono text-[11px]">  
 <span title="陌生"><strong className="text-rose-400">🔴 {stats.red}</strong></span>  
 <span title="生疏"><strong className="text-amber-400">🟡 {stats.yellow}</strong></span>  
@@ -1948,7 +1940,7 @@ return(
 <div className="flex justify-between items-center gap-2 mb-4">  
 <button onClick={handlePrev} disabled={mainMode==='bank'?currentIndex===0:reviewIndex===0} className={`flex-1 py-3 rounded-xl border text-xs font-medium transition-all ${(mainMode==='bank'?currentIndex===0:reviewIndex===0)?'bg-gray-900 text-gray-600 border-gray-800 cursor-not-allowed':'bg-[#131825] text-gray-200 border-gray-700 hover:bg-gray-800 active:scale-95'}`}>← 上一個</button>  
 <button onClick={toggleFlip} className="flex-1 py-3 rounded-xl border border-indigo-700/60 bg-indigo-900/40 hover:bg-indigo-900/60 text-xs font-semibold text-indigo-200 transition-all active:scale-95">翻轉卡片 ↻</button>  
-<button onClick={handleNext} disabled={mainMode==='bank'?currentIndex===totalBankCount-1:(reviewModeType==='single'&&reviewIndex===reviewQueue.length-1)} className={`flex-1 py-3 rounded-xl border text-xs font-medium transition-all ${(mainMode==='bank'?currentIndex===totalBankCount-1:(reviewModeType==='single'&&reviewIndex===reviewQueue.length-1))?'bg-gray-900 text-gray-600 border-gray-800 cursor-not-allowed':'bg-[#131825] text-gray-200 border-gray-700 hover:bg-gray-800 active:scale-95'}`}>下一個 →</button>  
+<button onClick={handleNext} disabled={mainMode==='bank'?currentIndex===totalBankCount-1:reviewIndex===reviewQueue.length-1} className={`flex-1 py-3 rounded-xl border text-xs font-medium transition-all ${(mainMode==='bank'?currentIndex===totalBankCount-1:reviewIndex===reviewQueue.length-1)?'bg-gray-900 text-gray-600 border-gray-800 cursor-not-allowed':'bg-[#131825] text-gray-200 border-gray-700 hover:bg-gray-800 active:scale-95'}`}>下一個 →</button>  
 </div>  
 <div className="text-center text-gray-600 text-[11px]">鍵盤快捷鍵：← 上一個 | → 下一個 | 空格鍵/上下鍵 翻轉</div>  
 </>  
