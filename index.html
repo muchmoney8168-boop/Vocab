@@ -1524,17 +1524,26 @@ return(
 
 {mainMode==='phrases'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
-      <div><h3 className="text-sm font-bold text-white">每日片語辨析</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">每天整理 5–6 個常用片語，優先挑選拼字外型相似、容易混淆的組合；勾選後可收藏成帶有「片語」標籤的字卡。</p></div>
-      <button disabled={aiBusy} onClick={generateAiDailyPhrases} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyPhrases?.date===localDayKey()?'重新產生今日片語':'產生今日片語'}</button>
-      {aiDailyPhrases?.date===localDayKey()&&(
+      <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">每日片語</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">以英文雜誌與正式文章常見的中高階片語為主，排除國中以下的基礎片語。</p></div>{aiDailyPhrases&&(aiDailyPhrases.date===localDayKey()||aiDailyPhrases.locked)&&<button onClick={()=>toggleDailyLock('phrases')} className={`shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${aiDailyPhrases.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300'}`}>{aiDailyPhrases.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}</div>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" disabled={!!aiDailyPhrases?.locked} onClick={()=>setAiPhraseMode('family')} className={'rounded-xl border px-3 py-3 text-xs font-bold '+(aiPhraseMode==='family'?'border-violet-400/50 bg-violet-500/15 text-violet-100':'border-gray-700 bg-gray-900 text-slate-400')}>同詞族辨析組<span className="mt-1 block text-[10px] font-normal opacity-75">共用核心詞，比較 particles 與搭配差異</span></button>
+        <button type="button" disabled={!!aiDailyPhrases?.locked} onClick={()=>setAiPhraseMode('curated')} className={'rounded-xl border px-3 py-3 text-xs font-bold '+(aiPhraseMode==='curated'?'border-violet-400/50 bg-violet-500/15 text-violet-100':'border-gray-700 bg-gray-900 text-slate-400')}>精選片語清單<span className="mt-1 block text-[10px] font-normal opacity-75">中高階片語、例句與常見考點</span></button>
+      </div>
+      <button disabled={aiBusy||!!aiDailyPhrases?.locked} onClick={generateAiDailyPhrases} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyPhrases?.locked?'🔒 已鎖定，解除後可換內容':aiDailyPhrases?.date===localDayKey()?'重新產生今日片語':'產生今日片語'}</button>
+      {isDailyContentVisible(aiDailyPhrases)&&(
         <div className="space-y-2">
-          <div className="flex items-center justify-between"><span className="text-[10px] font-bold tracking-wider text-violet-300">TODAY'S PHRASES</span><button onClick={()=>setAiPhraseSelectedIds((aiDailyPhrases.items||[]).map(item=>item.id))} className="text-[10px] text-violet-300">全選</button></div>
+          <div className="flex items-center justify-between"><span className="text-[10px] font-bold tracking-wider text-violet-300">{aiDailyPhrases.mode==='family'?'同詞族辨析組':'精選片語清單'} · {aiDailyPhrases.items.length} 個</span><button onClick={()=>setAiPhraseSelectedIds((aiDailyPhrases.items||[]).map(item=>item.id))} className="text-[10px] text-violet-300">全選</button></div>
+          {aiDailyPhrases.mode==='family'&&aiDailyPhrases.coreWord&&<p className="rounded-lg border border-sky-500/20 bg-sky-500/[.05] p-2.5 text-xs text-sky-200">共用核心詞：<strong>{aiDailyPhrases.coreWord}</strong></p>}
           {(aiDailyPhrases.items||[]).map(item=><label key={item.id} className="flex items-start gap-2 rounded-xl border border-white/[.07] bg-[#0c1220] p-3 cursor-pointer">
             <input type="checkbox" checked={aiPhraseSelectedIds.includes(item.id)} onChange={e=>setAiPhraseSelectedIds(prev=>e.target.checked?[...prev,item.id]:prev.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
             <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-sm font-bold text-white">{item.phrase}</span><span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-300">片語</span>{item.group&&<span className="text-[9px] text-slate-500">{item.group}</span>}</span>
               <span className="mt-1 block text-xs text-emerald-300">{item.meaning}</span>
               {item.similarTo&&<span className="mt-1 block text-[11px] text-sky-300">相似片語：{item.similarTo}</span>}
               {item.difference&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-400">辨析：{item.difference}</span>}
+              {item.coreWord&&<span className="mt-1 block text-[10px] text-sky-300">核心詞：{item.coreWord}</span>}
+              {item.collocations?.length>0&&<span className="mt-1 block text-[10px] text-slate-400">常見搭配：{item.collocations.join('、')}</span>}
+              {item.examPoint&&<span className="mt-1 block text-[11px] leading-relaxed text-amber-200">考點提醒：{item.examPoint}</span>}
+              {item.context&&<span className="mt-1 block text-[10px] text-slate-500">常見語境：{item.context}</span>}
               {item.example&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-500">{item.example.replace(/<br\s*\/?>/gi,' / ')}</span>}
             </span>
           </label>)}
@@ -1547,9 +1556,9 @@ return(
   
 {mainMode==='roots'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
-      <div><h3 className="text-sm font-bold text-white">每日字根探索</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">每天學一個可靠的字根、字首或字尾，再看它如何延伸出數個常見單字。可勾選衍生字加入書庫。</p></div>
-      <button disabled={aiBusy} onClick={generateAiDailyRoot} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyRoot?.date===localDayKey()?'重新產生今日字根':'產生今日字根'}</button>
-      {aiDailyRoot?.date===localDayKey()&&(
+      <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">每日字根解析</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">只保留真正有拆解價值的中高階詞彙，不為了湊數硬拆基礎單字。</p></div>{aiDailyRoot&&(aiDailyRoot.date===localDayKey()||aiDailyRoot.locked)&&<button onClick={()=>toggleDailyLock('root')} className={`shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${aiDailyRoot.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300'}`}>{aiDailyRoot.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}</div>
+      <button disabled={aiBusy||!!aiDailyRoot?.locked} onClick={generateAiDailyRoot} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyRoot?.locked?'🔒 已鎖定，解除後可換內容':aiDailyRoot?.date===localDayKey()?'重新產生今日字根':'產生今日字根'}</button>
+      {isDailyContentVisible(aiDailyRoot)&&(
         <div className="space-y-3">
           <div className="rounded-xl border border-violet-500/20 bg-violet-500/[.05] p-3">
             <p className="text-[10px] font-bold tracking-wider text-violet-300">TODAY'S ROOT</p>
