@@ -436,11 +436,20 @@ const[reviewIndex,setReviewIndex]=useState(0);
 const[reviewCompletedCount,setReviewCompletedCount]=useState(0);
 const reviewPoolRef=useRef([]);
 const recentReviewKeysRef=useRef([]);
+const ankiFsrsRuntimeRef=useRef(null);
 const updateAnkiSetting=(key,rawValue)=>{
   const value=Math.max(0,Math.min(500,Number.parseInt(rawValue,10)||0));
   setAnkiSettings(previous=>{
     const next={...previous,[key]:value,updatedAt:Date.now()};
     try{localStorage.setItem(ANKI_SETTINGS_KEY,JSON.stringify(next));}catch(error){console.error("儲存 Anki 設定失敗：",error);}
+    return next;
+  });
+};
+const updateAnkiRetention=rawValue=>{
+  const percent=Math.max(80,Math.min(97,Number.parseInt(rawValue,10)||90));
+  setAnkiSettings(previous=>{
+    const next={...previous,desiredRetention:percent/100,updatedAt:Date.now()};
+    try{localStorage.setItem(ANKI_SETTINGS_KEY,JSON.stringify(next));}catch(error){console.error("儲存 Anki 保留率設定失敗：",error);}
     return next;
   });
 };  
@@ -727,12 +736,29 @@ reader.readAsText(file);event.target.value='';
 };  
   
 const handleRate=(level,currentWordId)=>{
+  const isAnkiReview=mainMode==="review_active"&&reviewModeType==="anki";
+  const fsrsRuntime=isAnkiReview?ankiFsrsRuntimeRef.current:null;
+  if(isAnkiReview&&!fsrsRuntime){setNotice("Anki 的 FSRS 排程器尚未就緒，請重新開始複習。");return;}
   let savedRecords=null;
   if(currentWordId!==undefined&&currentWordId!==null){
     const currentBookId=mainMode==="review_active"?(reviewQueue[reviewIndex]?.__bookId||activeBookId):activeBookId;
     const now=Date.now(),records=loadLearningRecords(),key=learningKey(currentWordId,currentBookId),old=normalizeLearningRecord(records[key]);
     const history=Array.isArray(old.history)?old.history:[];
     const previousLevel=old.mastery||null;
+    let fsrsResult=null;
+    let wasNewAnkiCard=false;
+    if(isAnkiReview){
+      try{
+        const previousFsrsCard=restoreAnkiFsrsCard(old.ankiFsrsCard);
+        wasNewAnkiCard=!previousFsrsCard;
+        const baseCard=previousFsrsCard||fsrsRuntime.scheduler.newCard({now:new Date(now),cardId:String(key)});
+        fsrsResult=fsrsRuntime.scheduler.review({card:baseCard,grade:ankiGradeMap(level,fsrsRuntime.Rating),now:new Date(now)});
+      }catch(error){
+        console.error("FSRS 排程失敗：",error);
+        setNotice("FSRS 排程失敗，這次評分尚未儲存："+(error.message||"未知錯誤"));
+        return;
+      }
+    }
     let score=old.masteryScore!==null&&old.masteryScore!==undefined&&Number.isFinite(Number(old.masteryScore))?Number(old.masteryScore):(previousLevel?MASTERY_BASE_SCORE[previousLevel]:null);
     if(score===null)score=MASTERY_BASE_SCORE[level];
     else{
@@ -744,17 +770,12 @@ const handleRate=(level,currentWordId)=>{
     const mastery=resolveMastery(score,previousLevel||level);
     const event={rating:level,at:now,scoreAfter:score,masteryAfter:mastery};
     let updated={...old,[level]:(Number(old[level])||0)+1,mastery,masteryScore:score,lastReviewedAt:now,history:[...history,event].slice(-200)};
-    if(mainMode==="review_active"&&reviewModeType==="anki"){
-      const previousInterval=Math.max(0,Number(old.ankiInterval)||0);
-      const nextInterval=level==="red"?2:level==="yellow"?Math.max(4,Math.ceil(previousInterval*1.3)):level==="green"?Math.max(8,Math.ceil(previousInterval*2)):Math.max(16,Math.ceil(previousInterval*3));
-      const nextCounter=loadAnkiCounter()+1;
-      const wasNew=old.ankiInterval===null||old.ankiInterval===undefined;
-      updated={...updated,ankiInterval:nextInterval,ankiDueAtCounter:nextCounter+nextInterval};
-      try{localStorage.setItem(ANKI_COUNTER_KEY,String(nextCounter));}catch(error){console.error("儲存 Anki 計數失敗：",error);}
-      setAnkiReviewCounter(nextCounter);
+    if(isAnkiReview&&fsrsResult){
+      const previousFsrsLogs=Array.isArray(old.ankiFsrsReviewLog)?old.ankiFsrsReviewLog:[];
+      updated={...updated,ankiFsrsCard:fsrsResult.card,ankiFsrsReviewLog:[...previousFsrsLogs,fsrsResult.revlog].slice(-500)};
       const daily=loadAnkiDailyStats(),day=localDayKey();
       const entry={newCount:Number(daily[day]?.newCount)||0,reviewCount:Number(daily[day]?.reviewCount)||0};
-      if(wasNew)entry.newCount++;else entry.reviewCount++;
+      if(wasNewAnkiCard)entry.newCount++;else entry.reviewCount++;
       const nextDaily={...daily,[day]:entry};
       try{localStorage.setItem(ANKI_DAILY_KEY,JSON.stringify(nextDaily));}catch(error){console.error("儲存 Anki 每日進度失敗：",error);}
       setAnkiDailyStats(nextDaily);
@@ -780,8 +801,7 @@ const handleRate=(level,currentWordId)=>{
         setReviewQueue(prev=>[...prev,next]);setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);
       }
     }else if(reviewModeType==="anki"){
-      const nextCounter=loadAnkiCounter();
-      const next=chooseAnkiNextWord(reviewPoolRef.current,savedRecords||loadLearningRecords(),nextCounter,loadAnkiDailyStats(),ankiSettings);
+      const next=chooseAnkiNextWord(reviewPoolRef.current,savedRecords||loadLearningRecords(),loadAnkiDailyStats(),ankiSettings,Date.now());
       if(next){
         setReviewQueue(prev=>[...prev,next]);setIsFlipped(false);setTimeout(()=>setReviewIndex(prev=>prev+1),120);
       }else setMainMode("review_done");
