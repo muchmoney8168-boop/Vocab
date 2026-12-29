@@ -992,34 +992,79 @@ const runAiImageExtract=async()=>{
   }catch(error){setAiMessage('❌ '+error.message);}
   finally{setAiBusy(false);}
 };
+const toggleDailyLock=kind=>{
+  const item=kind==='translation'?aiDailyChallenge:kind==='phrases'?aiDailyPhrases:aiDailyRoot;
+  if(!item)return;
+  const next={...item,locked:!item.locked,updatedAt:Date.now()};
+  if(kind==='translation'){setAiDailyChallenge(next);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(next));}
+  else if(kind==='phrases'){setAiDailyPhrases(next);localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(next));}
+  else{setAiDailyRoot(next);localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(next));}
+  setAiMessage(next.locked?'已鎖定這份每日內容；跨日後仍會保留題目與進度。':'已解除鎖定；下一次換日後將恢復每日更新。');
+};
+const updateTranslationAnswer=value=>{
+  setAiTranslationAnswer(value);
+  if(!aiDailyChallenge)return;
+  const next={...aiDailyChallenge,answer:value,updatedAt:Date.now()};
+  setAiDailyChallenge(next);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(next));
+};
+const updateTranslationModes=nextModes=>{
+  setAiTranslationModes(nextModes);
+  if(!aiDailyChallenge)return;
+  const next={...aiDailyChallenge,modes:[...nextModes],updatedAt:Date.now()};
+  setAiDailyChallenge(next);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(next));
+};
 const generateAiDailyQuestion=async()=>{
+  if(aiDailyChallenge?.locked){setAiMessage('這份翻譯題已鎖定，請先解除鎖定再重新出題。');return;}
   setAiBusy(true);setAiMessage('正在出今日翻譯題……');
   try{
     const result=await callGeminiApi({action:'translation-question',direction:aiTranslationDirection,level:'高中程度'});
     if(!result.question)throw new Error('AI 沒有回傳題目。');
-const challenge={id:'translation_'+Date.now(),date:localDayKey(),direction:aiTranslationDirection,question:String(result.question),hint:String(result.hint||''),focus:String(result.focus||''),answer:'',grade:null,favorite:false};
-    setAiDailyChallenge(challenge);setAiTranslationAnswer('');
+    const challenge={id:'translation_'+Date.now(),date:localDayKey(),direction:aiTranslationDirection,question:String(result.question),hint:String(result.hint||''),focus:String(result.focus||''),answer:'',modes:['revise'],grade:null,discussion:[],favorite:false,locked:false,updatedAt:Date.now()};
+    setAiDailyChallenge(challenge);setAiTranslationAnswer('');setAiTranslationModes(['revise']);setTranslationChatInput('');
     localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(challenge));
     setAiMessage('今日題目已準備好。');
   }catch(error){setAiMessage('❌ '+error.message);}
   finally{setAiBusy(false);}
 };
 const gradeAiDailyAnswer=async()=>{
-  if(!aiDailyChallenge||aiDailyChallenge.date!==localDayKey()){setAiMessage('請先產生今天的翻譯題。');return;}
-  if(!aiTranslationAnswer.trim()){setAiMessage('請先輸入你的翻譯。');return;}
-  setAiBusy(true);setAiMessage('正在批改翻譯……');
+  if(!isDailyContentVisible(aiDailyChallenge)){setAiMessage('請先產生今日翻譯題，或解除隱藏狀態。');return;}
+  if(!aiTranslationModes.length){setAiMessage('請至少勾選一種分析模式。');return;}
+  if(aiTranslationModes.includes('revise')&&!aiTranslationAnswer.trim()){setAiMessage('選擇「我寫翻譯，請 AI 批改」時，請先輸入你的翻譯。');return;}
+  setAiBusy(true);setAiMessage('正在分析翻譯……');
   try{
-if(!aiTranslationModes.length){setAiMessage('請至少勾選一種分析模式。');return;}
-const grade=await callGeminiApi({action:'translation-grade',direction:aiDailyChallenge.direction,question:aiDailyChallenge.question,answer:aiTranslationAnswer,modes:aiTranslationModes});
-const record={...aiDailyChallenge,id:aiDailyChallenge.id||'translation_'+Date.now(),answer:aiTranslationAnswer,modes:[...aiTranslationModes],grade,gradedAt:Date.now()};
+    const grade=await callGeminiApi({action:'translation-grade',direction:aiDailyChallenge.direction,question:aiDailyChallenge.question,answer:aiTranslationAnswer,modes:aiTranslationModes});
+    const record={...aiDailyChallenge,id:aiDailyChallenge.id||'translation_'+Date.now(),answer:aiTranslationAnswer,modes:[...aiTranslationModes],grade,gradedAt:Date.now(),updatedAt:Date.now()};
     setAiDailyChallenge(record);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(record));
     setAiTranslationHistory(previous=>{
-const recordKey=String(record.id||record.gradedAt);
-const next=[record,...previous.filter(item=>String(item.id||item.gradedAt)!==recordKey)].slice(0,50);
+      const recordKey=String(record.id||record.gradedAt);
+      const next=[record,...previous.filter(item=>String(item.id||item.gradedAt)!==recordKey)].slice(0,50);
       localStorage.setItem('vocab_ai_translation_history_v1',JSON.stringify(next));
       return next;
     });
-setAiMessage('分析完成。可查看所選模式的結果，也能收藏這份紀錄。');
+    setAiMessage('分析完成。可閱讀版本拆解、收藏紀錄，或在下方繼續追問。');
+  }catch(error){setAiMessage('❌ '+error.message);}
+  finally{setAiBusy(false);}
+};
+const sendTranslationDiscussion=async()=>{
+  const prompt=translationChatInput.trim();
+  if(!prompt){setAiMessage('請先輸入想討論的內容。');return;}
+  if(!isDailyContentVisible(aiDailyChallenge)){setAiMessage('目前沒有可討論的翻譯題目。');return;}
+  const userMessage={role:'user',content:prompt,at:Date.now()};
+  const messages=[...(Array.isArray(aiDailyChallenge.discussion)?aiDailyChallenge.discussion:[]),userMessage].slice(-16);
+  setAiBusy(true);setAiMessage('正在整理這個問題……');
+  try{
+    const result=await callGeminiApi({action:'translation-discussion',direction:aiDailyChallenge.direction,question:aiDailyChallenge.question,answer:aiTranslationAnswer||aiDailyChallenge.answer||'',analysis:aiDailyChallenge.grade||null,messages});
+    const reply=String(result.reply||'').trim();
+    if(!reply)throw new Error('AI 沒有回傳討論內容。');
+    const discussion=[...messages,{role:'assistant',content:reply,at:Date.now()}].slice(-20);
+    const updated={...aiDailyChallenge,answer:aiTranslationAnswer||aiDailyChallenge.answer||'',discussion,updatedAt:Date.now()};
+    setAiDailyChallenge(updated);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(updated));
+    setAiTranslationHistory(previous=>{
+      const next=previous.map(item=>String(item.id||'')===String(updated.id||'')?{...item,discussion,updatedAt:updated.updatedAt}:item);
+      localStorage.setItem('vocab_ai_translation_history_v1',JSON.stringify(next));
+      return next;
+    });
+    setTranslationChatInput('');setAiMessage('已加入討論紀錄，可以繼續追問。');
   }catch(error){setAiMessage('❌ '+error.message);}
   finally{setAiBusy(false);}
 };
@@ -1036,17 +1081,19 @@ setAiBusy(true);setAiMessage('正在檢查「'+sourceLabel+'」與目標書本�
     let nextWords=[...(targetBook.words||[])];
     const seenDrafts=new Set();
     let addedCount=0,replacedCount=0,keptCount=0,duplicateDraftCount=0;
-    selected.forEach((word,index)=>{
-const key=String(word.en||'').trim().toLowerCase();if(!key)return;
-const typedKey=(word.cardType==='phrase'?'phrase':'word')+'::'+key;
+    selected.forEach((sourceWord,index)=>{
+const normalizedEn=String(sourceWord.en||sourceWord.word||'').trim();if(!normalizedEn)return;
+const word={...sourceWord,en:normalizedEn,cardType:sourceWord.cardType==='phrase'||normalizedEn.split(/\\s+/).filter(Boolean).length>=2?'phrase':'word',generatedByAI:true,root:isBasicRootWord(normalizedEn)?'':String(sourceWord.root||'')};
+const key=normalizedEn.toLowerCase();
+const typedKey=word.cardType+'::'+key;
 if(seenDrafts.has(typedKey)){duplicateDraftCount++;return;}
 seenDrafts.add(typedKey);
-const matchIndex=nextWords.findIndex(old=>String(old.en||old.word||'').trim().toLowerCase()===key&&(old.cardType==='phrase'?'phrase':'word')===(word.cardType==='phrase'?'phrase':'word'));
+const matchIndex=nextWords.findIndex(old=>String(old.en||old.word||'').trim().toLowerCase()===key&&(old.cardType==='phrase'?'phrase':'word')===word.cardType);
       if(matchIndex>=0){
         keptCount++;
         if(aiDuplicatePolicy==='replace'){
           const old=nextWords[matchIndex];
-nextWords=nextWords.filter(item=>!(String(item.en||item.word||'').trim().toLowerCase()===key&&(item.cardType==='phrase'?'phrase':'word')===(word.cardType==='phrase'?'phrase':'word')));
+          nextWords=nextWords.filter(item=>!(String(item.en||item.word||'').trim().toLowerCase()===key&&(item.cardType==='phrase'?'phrase':'word')===word.cardType));
           nextWords.push({...word,id:old.id,group:targetGroup});replacedCount++;
         }
         return;
@@ -1067,59 +1114,59 @@ const message='「'+sourceLabel+'」已加入「'+updatedBook.title+'」／「'+
 };
 
 const generateAiDailyPhrases=async()=>{
-  setAiBusy(true);setAiMessage('正在整理今日片語……');
+  if(aiDailyPhrases?.locked){setAiMessage('這份片語內容已鎖定，請先解除鎖定再重新產生。');return;}
+  setAiBusy(true);setAiMessage('正在整理中高階片語……');
   try{
-    const result=await callGeminiApi({action:'daily-phrases',level:'高中程度／學測準備'});
+    const result=await callGeminiApi({action:'daily-phrases',mode:aiPhraseMode,level:'高中中高階／學測與雜誌閱讀'});
     const stamp=Date.now();
     const items=(Array.isArray(result.items)?result.items:[]).slice(0,8).map((item,index)=>({
       id:'daily_phrase_'+stamp+'_'+index,
-      phrase:String(item.phrase||'').trim(),
-      meaning:String(item.meaning||'').trim(),
-      example:String(item.example||'').trim(),
-      similarTo:String(item.similarTo||'').trim(),
-      difference:String(item.difference||'').trim(),
-      group:String(item.group||'').trim()
+      phrase:String(item.phrase||'').trim(),meaning:String(item.meaning||'').trim(),example:String(item.example||'').trim(),
+      similarTo:String(item.similarTo||'').trim(),difference:String(item.difference||'').trim(),group:String(item.group||result.group||'').trim(),
+      coreWord:String(item.coreWord||result.coreWord||'').trim(),collocations:Array.isArray(item.collocations)?item.collocations.map(value=>String(value||'').trim()).filter(Boolean):[],
+      examPoint:String(item.examPoint||'').trim(),context:String(item.context||'').trim()
     })).filter(item=>item.phrase);
     if(!items.length)throw new Error('AI 沒有產生可用的片語。');
-    const daily={date:localDayKey(),items};
-    setAiDailyPhrases(daily);setAiPhraseSelectedIds(items.map(item=>item.id));
+    const daily={date:localDayKey(),mode:aiPhraseMode,coreWord:String(result.coreWord||'').trim(),group:String(result.group||'').trim(),items,locked:false,updatedAt:Date.now()};
+    setAiDailyPhrases(daily);setAiPhraseMode(aiPhraseMode);setAiPhraseSelectedIds(items.map(item=>item.id));
     localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(daily));
-    setAiMessage('今日已整理 '+items.length+' 個片語。勾選想收藏的項目即可加入字卡。');
+    setAiMessage((aiPhraseMode==='family'?'同詞族辨析組':'精選片語清單')+'已整理 '+items.length+' 個片語。勾選想收藏的項目即可加入字卡。');
   }catch(error){setAiMessage('❌ '+error.message);}
   finally{setAiBusy(false);}
 };
 const generateAiDailyRoot=async()=>{
-  setAiBusy(true);setAiMessage('正在尋找今日字根與相關單字……');
+  if(aiDailyRoot?.locked){setAiMessage('這份字根內容已鎖定，請先解除鎖定再重新產生。');return;}
+  setAiBusy(true);setAiMessage('正在尋找中高階字根與衍生詞……');
   try{
-    const result=await callGeminiApi({action:'daily-root',level:'高中程度／學測準備'});
+    const result=await callGeminiApi({action:'daily-root',level:'高中中高階／學術閱讀'});
     const stamp=Date.now();
-    const root={date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),
+    const root={date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),locked:false,updatedAt:Date.now(),
       words:(Array.isArray(result.words)?result.words:[]).slice(0,10).map((item,index)=>({
         id:'daily_root_'+stamp+'_'+index,en:String(item.en||'').trim(),pos:String(item.pos||'').trim(),zh:String(item.zh||'').trim(),example:String(item.example||'').trim(),note:String(item.note||'').trim()
-      })).filter(item=>item.en)};
-    if(!root.root||!root.words.length)throw new Error('AI 沒有產生完整的字根資料。');
+      })).filter(item=>item.en&&!isBasicRootWord(item.en))};
+    if(!root.root||!root.words.length)throw new Error('AI 沒有產生足夠的中高階衍生詞；請重新產生。');
     setAiDailyRoot(root);setAiRootSelectedIds(root.words.map(item=>item.id));
     localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(root));
-    setAiMessage('今日字根 '+root.root+' 已準備完成，共整理 '+root.words.length+' 個相關單字。');
+    setAiMessage('今日中高階字根 '+root.root+' 已準備完成，共整理 '+root.words.length+' 個衍生詞。');
   }catch(error){setAiMessage('❌ '+error.message);}
   finally{setAiBusy(false);}
 };
 const translationRecordKey=record=>String(record?.id||record?.gradedAt||String(record?.date||'')+'|'+String(record?.question||''));
 const toggleTranslationFavorite=record=>{
   if(!record)return;
-  const key=translationRecordKey(record),updated={...record,favorite:!record.favorite};
+  const key=translationRecordKey(record),updated={...record,favorite:!record.favorite,updatedAt:Date.now()};
   const next=[updated,...aiTranslationHistory.filter(item=>translationRecordKey(item)!==key)].slice(0,50);
   setAiTranslationHistory(next);localStorage.setItem('vocab_ai_translation_history_v1',JSON.stringify(next));
   if(aiDailyChallenge&&translationRecordKey(aiDailyChallenge)===key){
-    const challenge={...aiDailyChallenge,favorite:updated.favorite};
+    const challenge={...aiDailyChallenge,favorite:updated.favorite,updatedAt:updated.updatedAt};
     setAiDailyChallenge(challenge);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(challenge));
   }
 };
 const saveDailyPhraseCards=()=>{
   const selected=(aiDailyPhrases?.items||[]).filter(item=>aiPhraseSelectedIds.includes(item.id)).map(item=>({
     id:item.id,en:item.phrase,pos:'phr.',zh:item.meaning,ex:item.example,root:'',
-    mem:item.similarTo?('易混淆片語：'+item.similarTo+(item.difference?'；'+item.difference:'')):(item.difference||''),
-    synonyms:[],antonyms:[],collocations:[],cardType:'phrase'
+    mem:[item.difference,item.examPoint,item.context].filter(Boolean).join('；'),
+    synonyms:[],antonyms:[],collocations:item.collocations||[],cardType:'phrase',generatedByAI:true
   }));
   return saveAiDraftsToBook(selected,'每日片語');
 };
