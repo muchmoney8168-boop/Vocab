@@ -827,8 +827,9 @@ const exportProgressBackup=()=>{
   try{
     const records=JSON.parse(localStorage.getItem(LEARNING_STORAGE_KEY)||'{}')||{};
     const activity=JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};
-    const fsrsDailyStats=JSON.parse(localStorage.getItem(FSRS_DAILY_KEY)||'{}')||{};
-    const fsrsSettings=JSON.parse(localStorage.getItem(FSRS_SETTINGS_KEY)||'null')||FSRS_DEFAULT_SETTINGS;
+    const ankiDailyStats=JSON.parse(localStorage.getItem(ANKI_DAILY_KEY)||'{}')||{};
+    const ankiSettings=JSON.parse(localStorage.getItem(ANKI_SETTINGS_KEY)||'null')||ANKI_DEFAULT_SETTINGS;
+    const ankiReviewCounter=Number(localStorage.getItem(ANKI_COUNTER_KEY)||0)||0;
     const customBooks=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||'[]')||[];
 const aiTranslationHistory=JSON.parse(localStorage.getItem('vocab_ai_translation_history_v1')||'[]')||[];
 const aiDailyTranslation=JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null');
@@ -848,8 +849,9 @@ const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0
       learningRecords:records,
       reviewHistory,
       dailyActivity:activity,
-       fsrsDailyStats,
-       fsrsSettings,
+       ankiDailyStats,
+       ankiSettings,
+       ankiReviewCounter,
       customBooks:Array.isArray(customBooks)?customBooks:[],
 aiTranslationHistory:Array.isArray(aiTranslationHistory)?aiTranslationHistory:[],
 aiDailyTranslation,
@@ -884,10 +886,10 @@ const importProgressBackup=async(event)=>{
     const mergedRecords={...currentRecords,...incomingRecords};
     const currentActivity=JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};
     const incomingActivity=backup.dailyActivity&&typeof backup.dailyActivity==='object'?backup.dailyActivity:{};
-     const currentFsrsDaily=JSON.parse(localStorage.getItem(FSRS_DAILY_KEY)||'{}')||{};
-     const incomingFsrsDaily=backup.fsrsDailyStats&&typeof backup.fsrsDailyStats==='object'?backup.fsrsDailyStats:{};
-     const mergedFsrsDaily={...currentFsrsDaily};
-     Object.entries(incomingFsrsDaily).forEach(([day,value])=>{const old=mergedFsrsDaily[day]||{};mergedFsrsDaily[day]={newCount:Math.max(Number(old.newCount)||0,Number(value?.newCount)||0),reviewCount:Math.max(Number(old.reviewCount)||0,Number(value?.reviewCount)||0)};});
+     const currentAnkiDaily=JSON.parse(localStorage.getItem(ANKI_DAILY_KEY)||'{}')||{};
+     const incomingAnkiDaily=backup.ankiDailyStats&&typeof backup.ankiDailyStats==='object'?backup.ankiDailyStats:{};
+     const mergedAnkiDaily={...currentAnkiDaily};
+     Object.entries(incomingAnkiDaily).forEach(([day,value])=>{const old=mergedAnkiDaily[day]||{};mergedAnkiDaily[day]={newCount:Math.max(Number(old.newCount)||0,Number(value?.newCount)||0),reviewCount:Math.max(Number(old.reviewCount)||0,Number(value?.reviewCount)||0)};});
     const mergedActivity={...currentActivity};
     Object.entries(incomingActivity).forEach(([day,count])=>{mergedActivity[day]=Math.max(Number(mergedActivity[day])||0,Number(count)||0);});
     const currentBooks=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||'[]')||[];
@@ -901,14 +903,17 @@ const importProgressBackup=async(event)=>{
     if(!window.confirm(`準備匯入備份（${recordCount} 筆字卡紀錄）。\n\n同一張字卡若有重複紀錄，將以備份檔中的資料為準；只有目前存在的紀錄會保留。每日活動次數採較大值，避免重複相加。\n\n是否繼續？`))return;
     localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(mergedRecords));
     localStorage.setItem(DAILY_ACTIVITY_KEY,JSON.stringify(mergedActivity));
-     localStorage.setItem(FSRS_DAILY_KEY,JSON.stringify(mergedFsrsDaily));
-     setFsrsDailyStats(mergedFsrsDaily);
-     if(backup.fsrsSettings&&typeof backup.fsrsSettings==='object'){
-       const importedSettings={...FSRS_DEFAULT_SETTINGS,...backup.fsrsSettings,updatedAt:Date.now()};
-       localStorage.setItem(FSRS_SETTINGS_KEY,JSON.stringify(importedSettings));
-       setFsrsSettings(importedSettings);
+     localStorage.setItem(ANKI_DAILY_KEY,JSON.stringify(mergedAnkiDaily));
+     setAnkiDailyStats(mergedAnkiDaily);
+     if(backup.ankiSettings&&typeof backup.ankiSettings==='object'){
+       const importedSettings={...ANKI_DEFAULT_SETTINGS,...backup.ankiSettings,updatedAt:Date.now()};
+       localStorage.setItem(ANKI_SETTINGS_KEY,JSON.stringify(importedSettings));
+       setAnkiSettings(importedSettings);
      }
-    localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(mergedBooks));
+     const mergedAnkiCounter=Math.max(loadAnkiCounter(),Number(backup.ankiReviewCounter)||0);
+     localStorage.setItem(ANKI_COUNTER_KEY,String(mergedAnkiCounter));
+     setAnkiReviewCounter(mergedAnkiCounter);
+     localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(mergedBooks));
     const state=buildLearningState(mergedRecords);
     setStats(state.stats);setStarredWords(state.starred);setSpecialStarredCards(state.specialStarred);setCardMastery(state.mastery);setLastReviewedAt(state.lastReviewedAt);
     setDailyActivity(mergedActivity);
@@ -962,8 +967,8 @@ if(backup.aiDailyPhrases){
 const resetApp=()=>{
 if(!window.confirm("確定要清除所有學習紀錄、熟練度、星號與複習歷史嗎？此操作無法復原。"))return;
 localStorage.removeItem(LEARNING_STORAGE_KEY);
-localStorage.removeItem(FSRS_DAILY_KEY);
-setFsrsDailyStats({});
+localStorage.removeItem(ANKI_DAILY_KEY);localStorage.removeItem(ANKI_SETTINGS_KEY);localStorage.removeItem(ANKI_COUNTER_KEY);
+setAnkiDailyStats({});setAnkiSettings(ANKI_DEFAULT_SETTINGS);setAnkiReviewCounter(0);
 setCurrentIndex(0);setReviewIndex(0);setIsFlipped(false);
 setStats({red:0,yellow:0,green:0,blue:0});setStarredWords({});setSpecialStarredCards({});setCardMastery({});setLastReviewedAt({});
 setNotice("已清除所有學習進度、歷史記錄與星號標記。單字 JSON 不受影響。");
@@ -1359,7 +1364,7 @@ const masteryBadge={
   blue:{label:'精通',dot:'🔵',classes:'text-blue-300 bg-blue-950/70 border-blue-700/70'}
 }[currentMastery]||null;
 const todayFlipCount=Number(dailyActivity[localDayKey()])||0;
-const todayFsrsStats=fsrsDailyStats[localDayKey()]||{newCount:0,reviewCount:0};
+const todayAnkiStats=ankiDailyStats[localDayKey()]||{newCount:0,reviewCount:0};
 const totalRatedCount=Object.values(stats).reduce((sum,n)=>sum+(Number(n)||0),0);
 const masteredCount=Object.values(cardMastery).filter(level=>level==='blue'||level==='green').length;
 const greeting=(()=>{const h=new Date().getHours();return h<11?'早安，準備好開始今天的單字旅程嗎？':h<18?'午安，來累積一點學習進度吧。':'晚安，今天也為自己留一點進步。';})();
@@ -1926,12 +1931,12 @@ return(
 {mainMode==='review_active'&&(  
 <div className="bg-[#131825] rounded-2xl p-4 mb-4 border border-indigo-900/50 shadow-md">  
 <div className="flex justify-between items-center text-xs text-indigo-300 font-semibold mb-2">  
-<span className="flex items-center gap-1.5"><span className="bg-indigo-900/60 px-2 py-0.5 rounded border border-indigo-700/50">🧠 間隔複習</span></span>  
+<span className="flex items-center gap-1.5"><span className="bg-indigo-900/60 px-2 py-0.5 rounded border border-indigo-700/50">{reviewModeType==="single"?"🏆 單次闖關":reviewModeType==="endless"?"♾️ 無盡循環":"🧠 Anki 張數間隔"}</span></span>  
 <button onClick={()=>setMainMode('review_setup')} className="text-[11px] text-gray-400 hover:text-white px-2 py-0.5 rounded border border-gray-700 bg-gray-900/60 transition-colors">⏹️ 結束複習</button>  
 </div>  
 <div className="h-2 w-full bg-gray-800 rounded-full mb-2 overflow-hidden"><div className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-300 ease-out" style={{width:`${progressPercentage}%`}}></div></div>  
 <div className="flex justify-between items-center text-xs text-gray-400 font-medium">  
-<span>{ "進度 (" + (reviewIndex+1) + " / " + reviewQueue.length + ")" }</span>  
+<span>{reviewModeType==="single"?`進度 (${reviewIndex+1} / ${reviewQueue.length})`:`已完成 ${reviewCompletedCount} 次（當前第 ${reviewIndex+1} / ${reviewQueue.length} 張）`}</span>  
 <div className="flex items-center gap-2 font-mono text-[11px]">  
 <span title="陌生"><strong className="text-rose-400">🔴 {stats.red}</strong></span>  
 <span title="生疏"><strong className="text-amber-400">🟡 {stats.yellow}</strong></span>  
@@ -2021,7 +2026,7 @@ return(
 <div className="flex justify-between items-center gap-2 mb-4">  
 <button onClick={handlePrev} disabled={mainMode==='bank'?currentIndex===0:reviewIndex===0} className={`flex-1 py-3 rounded-xl border text-xs font-medium transition-all ${(mainMode==='bank'?currentIndex===0:reviewIndex===0)?'bg-gray-900 text-gray-600 border-gray-800 cursor-not-allowed':'bg-[#131825] text-gray-200 border-gray-700 hover:bg-gray-800 active:scale-95'}`}>← 上一個</button>  
 <button onClick={toggleFlip} className="flex-1 py-3 rounded-xl border border-indigo-700/60 bg-indigo-900/40 hover:bg-indigo-900/60 text-xs font-semibold text-indigo-200 transition-all active:scale-95">翻轉卡片 ↻</button>  
-<button onClick={handleNext} disabled={mainMode==='bank'?currentIndex===totalBankCount-1:reviewIndex===reviewQueue.length-1} className={`flex-1 py-3 rounded-xl border text-xs font-medium transition-all ${(mainMode==='bank'?currentIndex===totalBankCount-1:reviewIndex===reviewQueue.length-1)?'bg-gray-900 text-gray-600 border-gray-800 cursor-not-allowed':'bg-[#131825] text-gray-200 border-gray-700 hover:bg-gray-800 active:scale-95'}`}>下一個 →</button>  
+<button onClick={handleNext} disabled={mainMode==='bank'?currentIndex===totalBankCount-1:((reviewModeType==='single'||reviewModeType==='anki')&&reviewIndex===reviewQueue.length-1)} className={`flex-1 py-3 rounded-xl border text-xs font-medium transition-all ${(mainMode==='bank'?currentIndex===totalBankCount-1:((reviewModeType==='single'||reviewModeType==='anki')&&reviewIndex===reviewQueue.length-1))?'bg-gray-900 text-gray-600 border-gray-800 cursor-not-allowed':'bg-[#131825] text-gray-200 border-gray-700 hover:bg-gray-800 active:scale-95'}`}>下一個 →</button>  
 </div>  
 <div className="text-center text-gray-600 text-[11px]">鍵盤快捷鍵：← 上一個 | → 下一個 | 空格鍵/上下鍵 翻轉</div>  
 </>  
