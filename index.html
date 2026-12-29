@@ -8,8 +8,7 @@
 <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>  
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>  
 <script src="https://cdn.tailwindcss.com"></script>
-<script type="module">
-window.vocabFsrsPromise=import("https://esm.sh/ts-fsrs@6.0.1?bundle").then(async mod=>({scheduler:await mod.DefaultScheduler({version:"FSRS-7",desiredRetention:0.9,enableShortTerm:true,learningSteps:["1m","10m"],relearningSteps:["10m"],enableFuzz:false,maximumInterval:36500}),Rating:mod.Rating,State:mod.State})).catch(error=>{console.error("FSRS 載入失敗：",error);return null;});
+
 </script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
@@ -35,12 +34,13 @@ const DEFAULT_WORDS=[
   
 const LEARNING_STORAGE_KEY="vocab_learning_records_v1";
 const DAILY_ACTIVITY_KEY="vocab_daily_activity_v1";
-const FSRS_DAILY_KEY="vocab_fsrs_daily_v1";
-const FSRS_SETTINGS_KEY="vocab_fsrs_settings_v1";
-const FSRS_DEFAULT_SETTINGS={newCardsPerDay:20,reviewsPerDay:200,updatedAt:0};
-const FSRS_GRADE_BY_LEVEL={red:1,yellow:2,green:3,blue:4};
-const loadFsrsDailyStats=()=>{try{const x=JSON.parse(localStorage.getItem(FSRS_DAILY_KEY)||"{}");return x&&typeof x==="object"?x:{};}catch{return {};}};
-const loadFsrsSettings=()=>{try{const x=JSON.parse(localStorage.getItem(FSRS_SETTINGS_KEY)||"{}");return {...FSRS_DEFAULT_SETTINGS,...(x&&typeof x==="object"?x:{})};}catch{return {...FSRS_DEFAULT_SETTINGS};}};
+const ANKI_DAILY_KEY="vocab_anki_daily_v1";
+const ANKI_SETTINGS_KEY="vocab_anki_settings_v1";
+const ANKI_COUNTER_KEY="vocab_anki_review_counter_v1";
+const ANKI_DEFAULT_SETTINGS={newCardsPerDay:20,reviewsPerDay:200,updatedAt:0};
+const loadAnkiDailyStats=()=>{try{const x=JSON.parse(localStorage.getItem(ANKI_DAILY_KEY)||"{}");return x&&typeof x==="object"?x:{};}catch{return {};}};
+const loadAnkiSettings=()=>{try{const x=JSON.parse(localStorage.getItem(ANKI_SETTINGS_KEY)||"{}");return {...ANKI_DEFAULT_SETTINGS,...(x&&typeof x==="object"?x:{})};}catch{return {...ANKI_DEFAULT_SETTINGS};}};
+const loadAnkiCounter=()=>Math.max(0,Number(localStorage.getItem(ANKI_COUNTER_KEY))||0);
 const localDayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const loadDailyActivity=()=>{try{return JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};}catch{return {};}};
 const BOOKS_STORAGE_KEY="vocab_bookshelf_v1";
@@ -76,7 +76,7 @@ const FIREBASE_CONFIG = {
 const DAILY_PHRASES_KEY = 'vocab_ai_daily_phrases_v1';
 const DAILY_ROOT_KEY = 'vocab_ai_daily_root_v1';
 const CLOUD_STORAGE_KEYS = [
-  LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, FSRS_DAILY_KEY, FSRS_SETTINGS_KEY,
+  LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
   'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
   DAILY_PHRASES_KEY, DAILY_ROOT_KEY, 'vocab_ai_token_total_v1'
 ];
@@ -152,24 +152,26 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
   const localRoot = parseCloudValue(localData[DAILY_ROOT_KEY], null);
   const cloudRoot = parseCloudValue(cloudData[DAILY_ROOT_KEY], null);
   const root = chooseDailyRecord(localRoot, cloudRoot);
-  const localFsrsDaily=parseCloudValue(localData[FSRS_DAILY_KEY],{});
-  const cloudFsrsDaily=parseCloudValue(cloudData[FSRS_DAILY_KEY],{});
-  const mergedFsrsDaily={...(cloudFsrsDaily||{})};
-  Object.entries(localFsrsDaily||{}).forEach(([day,stats])=>{
-    const old=mergedFsrsDaily[day]||{};
-    mergedFsrsDaily[day]={newCount:Math.max(Number(old.newCount)||0,Number(stats?.newCount)||0),reviewCount:Math.max(Number(old.reviewCount)||0,Number(stats?.reviewCount)||0)};
+  const localAnkiDaily=parseCloudValue(localData[ANKI_DAILY_KEY],{});
+  const cloudAnkiDaily=parseCloudValue(cloudData[ANKI_DAILY_KEY],{});
+  const mergedAnkiDaily={...(cloudAnkiDaily||{})};
+  Object.entries(localAnkiDaily||{}).forEach(([day,stats])=>{
+    const old=mergedAnkiDaily[day]||{};
+    mergedAnkiDaily[day]={newCount:Math.max(Number(old.newCount)||0,Number(stats?.newCount)||0),reviewCount:Math.max(Number(old.reviewCount)||0,Number(stats?.reviewCount)||0)};
   });
-  const localFsrsSettings=parseCloudValue(localData[FSRS_SETTINGS_KEY],null);
-  const cloudFsrsSettings=parseCloudValue(cloudData[FSRS_SETTINGS_KEY],null);
-  const selectedFsrsSettings=!localFsrsSettings?cloudFsrsSettings:!cloudFsrsSettings?localFsrsSettings:((Number(localFsrsSettings.updatedAt)||0)>=(Number(cloudFsrsSettings.updatedAt)||0)?localFsrsSettings:cloudFsrsSettings);
+  const localAnkiSettings=parseCloudValue(localData[ANKI_SETTINGS_KEY],null);
+  const cloudAnkiSettings=parseCloudValue(cloudData[ANKI_SETTINGS_KEY],null);
+  const selectedAnkiSettings=!localAnkiSettings?cloudAnkiSettings:!cloudAnkiSettings?localAnkiSettings:((Number(localAnkiSettings.updatedAt)||0)>=(Number(cloudAnkiSettings.updatedAt)||0)?localAnkiSettings:cloudAnkiSettings);
+  const mergedAnkiCounter=Math.max(Number(localData[ANKI_COUNTER_KEY])||0,Number(cloudData[ANKI_COUNTER_KEY])||0);
   const localTokens = Number(localData['vocab_ai_token_total_v1']) || 0;
   const cloudTokens = Number(cloudData['vocab_ai_token_total_v1']) || 0;
   return {
     [LEARNING_STORAGE_KEY]: JSON.stringify(mergedRecords),
     [DAILY_ACTIVITY_KEY]: JSON.stringify(activity),
     [BOOKS_STORAGE_KEY]: JSON.stringify([...bookMap.values()]),
-    [FSRS_DAILY_KEY]: JSON.stringify(mergedFsrsDaily),
-    [FSRS_SETTINGS_KEY]: JSON.stringify(selectedFsrsSettings||FSRS_DEFAULT_SETTINGS),
+    [ANKI_DAILY_KEY]: JSON.stringify(mergedAnkiDaily),
+    [ANKI_SETTINGS_KEY]: JSON.stringify(selectedAnkiSettings||ANKI_DEFAULT_SETTINGS),
+    [ANKI_COUNTER_KEY]: String(mergedAnkiCounter),
     'vocab_ai_translation_history_v1': JSON.stringify([...historyMap.values()].sort((a,b) => (Number(b.gradedAt)||0) - (Number(a.gradedAt)||0)).slice(0,50)),
     'vocab_ai_daily_translation_v1': challenge ? JSON.stringify(challenge) : null,
     [DAILY_PHRASES_KEY]: phrases ? JSON.stringify(phrases) : null,
@@ -197,51 +199,7 @@ const scheduleCloudSync = () => {
 };
 const normalizeLearningRecord=record=>({...EMPTY_LEARNING_RECORD,...(record||{})});
 const buildLearningState=records=>{const starred={},specialStarred={},mastery={},lastReviewedAt={},stats={red:0,yellow:0,green:0,blue:0};Object.entries(records).forEach(([id,raw])=>{const r=normalizeLearningRecord(raw);if(r.yellowStar||r.blueStar)starred[id]={yellow:!!r.yellowStar,blue:!!r.blueStar};if(r.specialStar)specialStarred[id]=true;if(r.mastery)mastery[id]=r.mastery;if(r.lastReviewedAt)lastReviewedAt[id]=r.lastReviewedAt;stats.red+=Number(r.red)||0;stats.yellow+=Number(r.yellow)||0;stats.green+=Number(r.green)||0;stats.blue+=Number(r.blue)||0;});return{starred,specialStarred,mastery,lastReviewedAt,stats};};
-const fsrsTimestamp=value=>{
-  if(value===null||value===undefined||value==="")return null;
-  if(value instanceof Date)return value.getTime();
-  const numeric=Number(value);
-  if(Number.isFinite(numeric)&&numeric>0)return numeric;
-  const parsed=Date.parse(value);
-  return Number.isFinite(parsed)?parsed:null;
-};
-const serializeFsrsCard=card=>({...card,dueAt:card.dueAt instanceof Date?card.dueAt.toISOString():new Date(card.dueAt).toISOString(),lastReviewAt:card.lastReviewAt?(card.lastReviewAt instanceof Date?card.lastReviewAt.toISOString():new Date(card.lastReviewAt).toISOString()):null});
-const hydrateFsrsCard=card=>({...card,dueAt:new Date(card.dueAt),lastReviewAt:card.lastReviewAt?new Date(card.lastReviewAt):null});
-const getFsrsCardFromRecord=(scheduler,record,cardId,nowMs)=>{
-  const saved=record?.fsrsCard;
-  if(saved&&[0,1,2,3].includes(Number(saved.state))&&fsrsTimestamp(saved.dueAt)!==null){
-    const hydrated=hydrateFsrsCard({...saved,cardId});
-    if(!Number.isNaN(hydrated.dueAt.getTime())&&(!hydrated.lastReviewAt||!Number.isNaN(hydrated.lastReviewAt.getTime())))return hydrated;
-  }
-  const events=Array.isArray(record?.history)?record.history:[];
-  const ratedCount=["red","yellow","green","blue"].reduce((sum,key)=>sum+(Number(record?.[key])||0),0);
-  const history=events.map(event=>({at:fsrsTimestamp(event?.at),grade:FSRS_GRADE_BY_LEVEL[event?.rating]})).filter(x=>x.at!==null&&x.at<=nowMs&&x.grade).sort((a,b)=>a.at-b.at);
-  if(history.length>0&&ratedCount>0&&history.length>=ratedCount){
-    let card=scheduler.newCard({cardId,now:new Date(history[0].at)});
-    history.forEach(item=>{try{card=scheduler.review({card,grade:item.grade,now:new Date(item.at)}).card;}catch(error){console.warn("舊複習紀錄回放略過一筆：",error);}});
-    return card;
-  }
-  return scheduler.newCard({cardId,now:new Date(nowMs)});
-};
-const buildFsrsQueue=(pool,records,scheduler,settings,dailyStats,state,nowMs)=>{
-  const today=dailyStats[localDayKey()]||{};
-  const reviewRemaining=Math.max(0,Number(settings.reviewsPerDay)-Number(today.reviewCount||0));
-  const newRemaining=Math.max(0,Number(settings.newCardsPerDay)-Number(today.newCount||0));
-  const learning=[],review=[],fresh=[];
-  pool.forEach(word=>{
-    const bookId=word.__bookId||BUILTIN_BOOK_ID,key=String(bookId)+"::"+String(word.id);
-    const card=getFsrsCardFromRecord(scheduler,normalizeLearningRecord(records[key]),key,nowMs);
-    const due=fsrsTimestamp(card.dueAt);
-    if(due===null||due>nowMs)return;
-    const item={...word,__fsrsState:Number(card.state),__fsrsDue:due};
-    if(Number(card.state)===state.New)fresh.push(item);
-    else if(Number(card.state)===state.Learning||Number(card.state)===state.Relearning)learning.push(item);
-    else if(Number(card.state)===state.Review)review.push(item);
-  });
-  const byDue=(a,b)=>a.__fsrsDue-b.__fsrsDue;
-  const dueReviews=[...learning.sort(byDue),...review.sort(byDue)].slice(0,reviewRemaining);
-  return [...dueReviews,...shuffleArray(fresh).slice(0,newRemaining)];
-};
+
 
 function FlashcardApp(){  
 const initialLearningRef=useRef(null);
@@ -295,8 +253,9 @@ useEffect(() => {
       const learning = buildLearningState(mergedRecords);
       setStats(learning.stats); setStarredWords(learning.starred); setSpecialStarredCards(learning.specialStarred); setCardMastery(learning.mastery); setLastReviewedAt(learning.lastReviewedAt);
       setDailyActivity(parseCloudValue(merged[DAILY_ACTIVITY_KEY], {}));
-       setFsrsDailyStats(parseCloudValue(merged[FSRS_DAILY_KEY], {}));
-       setFsrsSettings({...FSRS_DEFAULT_SETTINGS,...parseCloudValue(merged[FSRS_SETTINGS_KEY], {})});
+       setAnkiDailyStats(parseCloudValue(merged[ANKI_DAILY_KEY], {}));
+       setAnkiSettings({...ANKI_DEFAULT_SETTINGS,...parseCloudValue(merged[ANKI_SETTINGS_KEY], {})});
+       setAnkiReviewCounter(Math.max(0,Number(merged[ANKI_COUNTER_KEY])||0));
       const customBooks = parseCloudValue(merged[BOOKS_STORAGE_KEY], []);
       setBooks([BUILTIN_BOOK, ALLPLUS_BOOK, ...(Array.isArray(customBooks) ? customBooks : [])]);
       setAiTranslationHistory(parseCloudValue(merged['vocab_ai_translation_history_v1'], []));
@@ -388,19 +347,27 @@ const[bankCardTypeFilter,setBankCardTypeFilter]=useState({word:true,phrase:true}
 const[selectedReviewGroups,setSelectedReviewGroups]=useState(['Group 1']);
 const[crossBookQuiz,setCrossBookQuiz]=useState(false);
 const[selectedReviewBookIds,setSelectedReviewBookIds]=useState([BUILTIN_BOOK_ID,'allplus']);  
-const[fsrsSettings,setFsrsSettings]=useState(()=>loadFsrsSettings());
-const[fsrsDailyStats,setFsrsDailyStats]=useState(()=>loadFsrsDailyStats());
+const[ankiSettings,setAnkiSettings]=useState(()=>loadAnkiSettings());
+const[ankiDailyStats,setAnkiDailyStats]=useState(()=>loadAnkiDailyStats());
+const[ankiReviewCounter,setAnkiReviewCounter]=useState(()=>loadAnkiCounter());
+const[isInfiniteCount,setIsInfiniteCount]=useState(false);
+const[reviewCountInput,setReviewCountInput]=useState(10);
+const[reviewModeType,setReviewModeType]=useState("single");
+const[useDaysFilter,setUseDaysFilter]=useState(false);
+const[reviewDaysInput,setReviewDaysInput]=useState(7);
 const[reviewMasteries,setReviewMasteries]=useState({red:false,yellow:false,green:false,blue:false});  
 const[reviewStars,setReviewStars]=useState({yellow:false,blue:false});  
 const[reviewQueue,setReviewQueue]=useState([]);  
 const[reviewIndex,setReviewIndex]=useState(0);  
 const[reviewCompletedCount,setReviewCompletedCount]=useState(0);
 const reviewPoolRef=useRef([]);
-const updateFsrsSetting=(key,rawValue)=>{
+const recentReviewKeysRef=useRef([]);
+const ankiSessionNewKeysRef=useRef(new Set());
+const updateAnkiSetting=(key,rawValue)=>{
   const value=Math.max(0,Math.min(500,Number.parseInt(rawValue,10)||0));
-  setFsrsSettings(previous=>{
+  setAnkiSettings(previous=>{
     const next={...previous,[key]:value,updatedAt:Date.now()};
-    try{localStorage.setItem(FSRS_SETTINGS_KEY,JSON.stringify(next));}catch(error){console.error("儲存複習設定失敗：",error);}
+    try{localStorage.setItem(ANKI_SETTINGS_KEY,JSON.stringify(next));}catch(error){console.error("儲存 Anki 設定失敗：",error);}
     return next;
   });
 };  
