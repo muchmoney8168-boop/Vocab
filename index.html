@@ -1368,6 +1368,8 @@ return(
     <p className="text-[10px] tracking-[.24em] uppercase font-bold text-violet-300">GEMINI AI LEARNING</p>
     <h2 className="text-2xl font-black text-white mt-2">AI 字卡工具</h2>
     <p className="text-xs text-slate-300 mt-2 leading-relaxed">這裡專門負責單字卡生成與教材擷取；每日翻譯、字根解析、片語學習已分別獨立成頁。</p>
+  </section>
+
     <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/[.08] bg-[#0f1421] p-1">
     <button onClick={()=>{setAiTab('vocabulary');setAiMessage('')}} className={'rounded-lg px-2 py-3 text-xs font-bold transition '+(aiTab==='vocabulary'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>單字生成</button>
     <button onClick={()=>{setAiTab('image');setAiMessage('')}} className={'rounded-lg px-2 py-3 text-xs font-bold transition '+(aiTab==='image'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>教材擷取</button>
