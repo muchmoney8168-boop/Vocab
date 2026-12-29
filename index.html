@@ -1485,7 +1485,6 @@ return(
                 </div>
               )}
               <button onClick={()=>toggleTranslationFavorite(aiDailyChallenge)} className={'w-full rounded-xl border px-3 py-2.5 text-xs font-bold '+(aiDailyChallenge.favorite?'border-amber-500/50 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300')}>{aiDailyChallenge.favorite?'★ 已收藏這份翻譯紀錄（點擊取消）':'☆ 收藏這份翻譯紀錄'}</button>
-            </div>
           <div className="border-t border-white/10 pt-3 space-y-3">
             <div><h4 className="text-xs font-bold text-violet-200">延伸討論</h4><p className="mt-1 text-[10px] text-slate-500">可追問用字差異、要求替換句型或請 AI 改寫某個片段；對話會保留在這道題目中。</p></div>
             {(aiDailyChallenge.discussion||[]).map((message,index)=><div key={index} className={'rounded-xl p-3 '+(message.role==='user'?'ml-5 bg-sky-500/[.08] border border-sky-500/15':'mr-3 bg-violet-500/[.07] border border-violet-500/15')}>
