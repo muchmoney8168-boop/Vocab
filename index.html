@@ -571,6 +571,15 @@ const toggleSpecialStar=(wordId,bookId=activeBookId)=>{
   saveLearningRecords(records);
   setSpecialStarredCards(previous=>{const next={...previous};if(nextValue)next[key]=true;else delete next[key];return next;});
   if(mainMode==='bank'){setCurrentIndex(0);setIsFlipped(false);}
+  if(mainMode==='review_active'&&nextValue){
+    const isArchived=word=>learningKey(word.id,word.__bookId||bookId)===key;
+    const remainingQueue=reviewQueue.filter(word=>!isArchived(word));
+    reviewPoolRef.current=reviewPoolRef.current.filter(word=>!isArchived(word));
+    setReviewQueue(remainingQueue);
+    setReviewIndex(previous=>Math.min(previous,Math.max(0,remainingQueue.length-1)));
+    setIsFlipped(false);
+    if(!remainingQueue.length)setMainMode('review_done');
+  }
 };  
   
 const speakWord=text=>{  
