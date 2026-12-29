@@ -915,6 +915,7 @@ const deleteCustomWord=wordId=>{
 };
 const BASIC_ROOT_WORDS=new Set('a an the and or but if so because as at by for from in into of on onto out over to up with without after before under above about around through across between near be am is are was were been being do does did have has had go goes went gone come came make made take took get got give gave put keep let see saw know knew think thought say said tell told ask answer eat drink run walk play work school book pen desk chair table house home family mother father friend student teacher child boy girl man woman people time day week month year morning night water food apple orange cat dog fish bird tree flower car bus train bike road street city town country big small good bad nice happy sad hot cold old young new long short tall high low fast slow easy hard'.split(/\s+/));
 const isBasicRootWord=value=>BASIC_ROOT_WORDS.has(String(value||'').trim().toLowerCase());
+const isAiPhraseCard=word=>!!word&&(word.cardType==='phrase'||(word.generatedByAI&&/\\s/.test(String(word.en||word.word||'').trim())));
 const normalizeAiWordList=value=>Array.isArray(value)?value.map(item=>String(item||'').trim()).filter(Boolean):typeof value==='string'?value.split(/[;,，、]/).map(item=>item.trim()).filter(Boolean):[];
 const normalizeAiCards=cards=>(Array.isArray(cards)?cards:[]).slice(0,25).map((word,index)=>({
   id:'ai_draft_'+Date.now()+'_'+index,
@@ -1210,6 +1211,8 @@ const progressPercentage=totalCardNumber>0?currentCardNumber/totalCardNumber*100
 const currentWordBookId=currentWord.__bookId||activeBookId;
 const currentLearningKey=learningKey(currentWord.id,currentWordBookId);
 const currentStarState=starredWords[currentLearningKey]||{yellow:false,blue:false};
+const currentSpecialStarred=!!specialStarredCards[currentLearningKey];
+const specialStarCount=words.filter(word=>specialStarredCards[learningKey(word.id)]).length;
 const currentMastery=cardMastery[currentLearningKey]||null;
 const masteryBadge={
   red:{label:'陌生',dot:'🔴',classes:'text-rose-300 bg-rose-950/70 border-rose-700/70'},
@@ -1221,7 +1224,8 @@ const todayFlipCount=Number(dailyActivity[localDayKey()])||0;
 const totalRatedCount=Object.values(stats).reduce((sum,n)=>sum+(Number(n)||0),0);
 const masteredCount=Object.values(cardMastery).filter(level=>level==='blue'||level==='green').length;
 const greeting=(()=>{const h=new Date().getHours();return h<11?'早安，準備好開始今天的單字旅程嗎？':h<18?'午安，來累積一點學習進度吧。':'晚安，今天也為自己留一點進步。';})();
-const pageKey=mainMode==='home'?'home':mainMode==='shelf'?'shelf':mainMode==='bank'?'shelf':mainMode==='ai'?'ai':'quiz';
+const pageKey=mainMode==='home'?'home':mainMode==='shelf'?'shelf':mainMode==='bank'?'shelf':mainMode==='ai'?'ai':mainMode==='translation'?'translation':mainMode==='phrases'?'phrases':mainMode==='roots'?'roots':'quiz';
+const isAiLearningMode=['ai','translation','phrases','roots'].includes(mainMode);
 const currentTranslationGrade=aiDailyChallenge?.grade||null;
 const currentTranslationReview=currentTranslationGrade?.studentReview||(!currentTranslationGrade?.idealTranslation&&!currentTranslationGrade?.highScoreWriting?currentTranslationGrade:null);
 const favoriteTranslationHistory=aiTranslationHistory.filter(item=>item.favorite);
@@ -1240,12 +1244,13 @@ const renderCardHeader=()=>(
 <div className="flex justify-between items-center gap-2">
 <div className="flex items-center gap-2 min-w-0">
 <span className="text-xs text-gray-500 font-mono shrink-0">#{currentWord.id||"N/A"}{mainMode==='review_active'&&crossBookQuiz&&currentWord.__bookTitle?` · ${currentWord.__bookTitle}`:''}</span>
-{currentWord.cardType==='phrase'&&<span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-bold text-violet-300">片語</span>}
+{isAiPhraseCard(currentWord)&&<span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-bold text-violet-300">片語</span>}
 {masteryBadge?<span title={`此字卡熟練度：${masteryBadge.label}`} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] sm:text-xs font-bold whitespace-nowrap ${masteryBadge.classes}`}>{masteryBadge.dot} {masteryBadge.label}</span>:<span title="尚未評定此字卡熟練度" className="inline-flex items-center rounded-full border border-gray-700 bg-gray-900/70 px-2 py-1 text-[10px] text-gray-500 whitespace-nowrap">⚪ 未評定</span>}
 </div>
 <div className="flex items-center gap-1.5 shrink-0">  
 <button onClick={e=>{e.stopPropagation();toggleStar(currentWord.id,'yellow',currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentStarState.yellow?'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-amber-400'}`} title="黃星星（不太記得）">★</button>  
-<button onClick={e=>{e.stopPropagation();toggleStar(currentWord.id,'blue',currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentStarState.blue?'bg-blue-500/20 text-blue-300 border-blue-500/50 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-blue-400'}`} title="藍星星（不太記得部分字義）">★</button>  
+<button onClick={e=>{e.stopPropagation();toggleStar(currentWord.id,'blue',currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentStarState.blue?'bg-blue-500/20 text-blue-300 border-blue-500/50 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-blue-400'}`} title="藍星星（不太記得部分字義）">★</button>
+<button onClick={e=>{e.stopPropagation();toggleSpecialStar(currentWord.id,currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentSpecialStarred?'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/60 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-fuchsia-300'}`} title="✨ 典藏星：從一般書庫與測驗隱藏，不計入熟練度">✦</button>
 <button onClick={e=>{e.stopPropagation();speakWord(currentWord.en||currentWord.word)}} className="ml-1 px-2.5 py-1 bg-indigo-900/40 hover:bg-indigo-900/70 text-indigo-300 rounded-lg text-xs flex items-center gap-1 border border-indigo-700/50 transition-colors" title="發音 (Pronunciation)">🔊 發音</button>  
 </div>  
 </div>  
@@ -1284,6 +1289,16 @@ return(
 </div>
 
 {notice&&<div className="mb-4 p-3 bg-indigo-950/70 border border-indigo-800/80 rounded-xl text-indigo-200 text-xs flex justify-between items-center shadow"><span>{notice}</span><button onClick={()=>setNotice(null)} className="text-indigo-400 font-bold ml-2 hover:text-white">✕</button></div>}
+{isAiLearningMode&&(
+  <section className="mb-5 rounded-2xl border border-white/[.08] bg-[#111727] p-4">
+    <label className="block text-xs font-bold text-slate-200">AI 使用代碼
+      <input type="password" value={aiAccessCode} onChange={e=>setAiAccessCode(e.target.value)} autoComplete="off" placeholder="輸入管理者提供的使用代碼" className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 text-sm text-white outline-none focus:border-violet-500" />
+    </label>
+    <p className="mt-2 text-[10px] leading-relaxed text-slate-500">這不是 Gemini API key。API key 只放在伺服器環境變數；此欄位只用來限制誰能呼叫 AI。代碼不會儲存在瀏覽器。</p>
+  </section>
+)}
+{isAiLearningMode&&aiMessage&&<div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-500/10 px-3 py-3 text-xs leading-relaxed text-violet-100">{aiMessage}</div>}
+
 
   
   
@@ -1351,27 +1366,11 @@ return(
   <section className="relative overflow-hidden rounded-[26px] border border-violet-300/15 bg-gradient-to-br from-[#201a43] via-[#171b32] to-[#101625] p-5 sm:p-7">
     <div className="absolute -right-8 -top-10 w-40 h-40 rounded-full bg-violet-400/15 blur-3xl"></div>
     <p className="text-[10px] tracking-[.24em] uppercase font-bold text-violet-300">GEMINI AI LEARNING</p>
-    <h2 className="text-2xl font-black text-white mt-2">AI 學習中心</h2>
-    <p className="text-xs text-slate-300 mt-2 leading-relaxed">把單字整理、教材擷取與翻譯練習整合到原本的字卡系統。AI 產生的內容會先讓你檢查，不會自動塞進書庫。</p>
-    <div className="mt-4 flex flex-wrap gap-2 text-[10px]">
-      <span className="rounded-full border border-violet-300/20 bg-violet-300/10 px-2.5 py-1 text-violet-200">Gemini 3.8 Flash</span>
-      <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-slate-300">累計使用 {aiUsageTotal.toLocaleString()} tokens</span>
-    </div>
-  </section>
-
-  <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4">
-    <label className="block text-xs font-bold text-slate-200">AI 使用代碼
-      <input type="password" value={aiAccessCode} onChange={e=>setAiAccessCode(e.target.value)} autoComplete="off" placeholder="輸入管理者提供的使用代碼" className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 text-sm text-white outline-none focus:border-violet-500" />
-    </label>
-    <p className="mt-2 text-[10px] leading-relaxed text-slate-500">這不是 Gemini API key。API key 只放在伺服器環境變數；此欄位只用來限制誰能呼叫 AI。代碼不會儲存在瀏覽器。</p>
-  </section>
-
-<div className="grid grid-cols-5 gap-1 rounded-xl border border-white/[.08] bg-[#0f1421] p-1">
-    <button onClick={()=>{setAiTab('vocabulary');setAiMessage('')}} className={'rounded-lg px-1 py-3 text-[9px] sm:text-[11px] font-bold transition '+(aiTab==='vocabulary'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>單字生成</button>
-    <button onClick={()=>{setAiTab('image');setAiMessage('')}} className={'rounded-lg px-1 py-3 text-[9px] sm:text-[11px] font-bold transition '+(aiTab==='image'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>教材擷取</button>
-    <button onClick={()=>{setAiTab('translation');setAiMessage('')}} className={'rounded-lg px-1 py-3 text-[9px] sm:text-[11px] font-bold transition '+(aiTab==='translation'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>每日翻譯</button>
-    <button onClick={()=>{setAiTab('phrases');setAiMessage('')}} className={'rounded-lg px-1 py-3 text-[9px] sm:text-[11px] font-bold transition '+(aiTab==='phrases'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>每日片語</button>
-    <button onClick={()=>{setAiTab('roots');setAiMessage('')}} className={'rounded-lg px-1 py-3 text-[9px] sm:text-[11px] font-bold transition '+(aiTab==='roots'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>每日字根</button>
+    <h2 className="text-2xl font-black text-white mt-2">AI 字卡工具</h2>
+    <p className="text-xs text-slate-300 mt-2 leading-relaxed">這裡專門負責單字卡生成與教材擷取；每日翻譯、字根解析、片語學習已分別獨立成頁。</p>
+    <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/[.08] bg-[#0f1421] p-1">
+    <button onClick={()=>{setAiTab('vocabulary');setAiMessage('')}} className={'rounded-lg px-2 py-3 text-xs font-bold transition '+(aiTab==='vocabulary'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>單字生成</button>
+    <button onClick={()=>{setAiTab('image');setAiMessage('')}} className={'rounded-lg px-2 py-3 text-xs font-bold transition '+(aiTab==='image'?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>教材擷取</button>
   </div>
 
   {aiTab==='vocabulary'&&(
@@ -1398,7 +1397,33 @@ return(
     </section>
   )}
 
-{aiTab==='translation'&&(
+  {aiDraftWords.length>0&&(aiTab==='vocabulary'||aiTab==='image')&&(
+    <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">候選字卡（加入前請檢查）</h3><p className="text-[10px] text-slate-500 mt-1">已勾選 {aiSelectedIds.length} / {aiDraftWords.length} 張</p></div><button onClick={()=>setAiSelectedIds(aiDraftWords.map(word=>word.id))} className="text-[10px] text-violet-300">全選</button></div>
+<div>{renderAiTargetSettings()}<p className="mt-2 text-[10px] leading-relaxed text-slate-500">重複比對範圍是所選書本；取代時會保留原卡 ID，因此既有熟練度、星號與複習紀錄不會消失。</p></div>
+      <div className="space-y-2">
+        {aiDraftWords.map(word=><label key={word.id} className="flex items-start gap-3 rounded-xl border border-white/[.07] bg-[#0d1321] p-3 cursor-pointer">
+          <input type="checkbox" checked={aiSelectedIds.includes(word.id)} onChange={e=>setAiSelectedIds(previous=>e.target.checked?[...previous,word.id]:previous.filter(id=>id!==word.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0" />
+          <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline gap-x-2"><span className="text-sm font-bold text-white">{word.en}</span>{word.cardType==='phrase'&&<span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-bold text-violet-300">片語</span>}{word.phonetic&&<span className="text-[10px] text-violet-300">{word.phonetic}</span>}{word.pos&&<span className="text-[10px] text-slate-500 italic">{word.pos}</span>}</span>
+            <span className="mt-1 block text-xs text-emerald-300">{word.zh}</span>
+            {word.ex&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-400">{word.ex.replace(/<br\s*\/?>/gi,' / ')}</span>}
+            {word.root&&<span className="mt-1 block text-[10px] text-slate-500">字源：{word.root}</span>}
+            {word.mem&&<span className="mt-1 block text-[10px] text-slate-500">聯想：{word.mem}</span>}
+            {word.synonyms.length>0&&<span className="mt-1 block text-[10px] text-slate-400">近義：{word.synonyms.join('、')}</span>}
+            {word.antonyms.length>0&&<span className="mt-1 block text-[10px] text-slate-400">反義：{word.antonyms.join('、')}</span>}
+            {word.collocations.length>0&&<span className="mt-1 block text-[10px] text-slate-400">搭配：{word.collocations.join('、')}</span>}
+          </span>
+        </label>)}
+      </div>
+      <button disabled={aiBusy||!aiSelectedIds.length} onClick={saveAiDraftsToBook} className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'正在加入……':'加入所選書本／組別並檢查重複'}</button>
+      <p className="text-[10px] leading-relaxed text-slate-500">加入後會成為原本書庫中的一本書，可直接使用既有翻卡、評級、星號與複習紀錄；學習資料仍保存在本機。</p>
+    </section>
+  )}
+</div>
+)}
+
+
+{mainMode==='translation'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
       <div><h3 className="text-sm font-bold text-white">每日翻譯練習</h3><p className="text-[11px] text-slate-500 mt-1">一題翻譯可同時選擇多種分析；完成後可收藏整份題目、作答與解析。</p></div>
       <label className="block text-xs font-semibold text-slate-300">翻譯方向
@@ -1486,7 +1511,8 @@ return(
     </section>
   )}
 
-{aiTab==='phrases'&&(
+
+{mainMode==='phrases'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
       <div><h3 className="text-sm font-bold text-white">每日片語辨析</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">每天整理 5–6 個常用片語，優先挑選拼字外型相似、容易混淆的組合；勾選後可收藏成帶有「片語」標籤的字卡。</p></div>
       <button disabled={aiBusy} onClick={generateAiDailyPhrases} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyPhrases?.date===localDayKey()?'重新產生今日片語':'產生今日片語'}</button>
@@ -1508,7 +1534,8 @@ return(
       )}
     </section>
   )}
-  {aiTab==='roots'&&(
+  
+{mainMode==='roots'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
       <div><h3 className="text-sm font-bold text-white">每日字根探索</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">每天學一個可靠的字根、字首或字尾，再看它如何延伸出數個常見單字。可勾選衍生字加入書庫。</p></div>
       <button disabled={aiBusy} onClick={generateAiDailyRoot} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyRoot?.date===localDayKey()?'重新產生今日字根':'產生今日字根'}</button>
@@ -1536,32 +1563,6 @@ return(
       )}
     </section>
   )}
-  {aiMessage&&<div className="rounded-xl border border-violet-500/20 bg-violet-500/10 px-3 py-3 text-xs leading-relaxed text-violet-100">{aiMessage}</div>}
-
-  {aiDraftWords.length>0&&(aiTab==='vocabulary'||aiTab==='image')&&(
-    <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
-      <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">候選字卡（加入前請檢查）</h3><p className="text-[10px] text-slate-500 mt-1">已勾選 {aiSelectedIds.length} / {aiDraftWords.length} 張</p></div><button onClick={()=>setAiSelectedIds(aiDraftWords.map(word=>word.id))} className="text-[10px] text-violet-300">全選</button></div>
-<div>{renderAiTargetSettings()}<p className="mt-2 text-[10px] leading-relaxed text-slate-500">重複比對範圍是所選書本；取代時會保留原卡 ID，因此既有熟練度、星號與複習紀錄不會消失。</p></div>
-      <div className="space-y-2">
-        {aiDraftWords.map(word=><label key={word.id} className="flex items-start gap-3 rounded-xl border border-white/[.07] bg-[#0d1321] p-3 cursor-pointer">
-          <input type="checkbox" checked={aiSelectedIds.includes(word.id)} onChange={e=>setAiSelectedIds(previous=>e.target.checked?[...previous,word.id]:previous.filter(id=>id!==word.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0" />
-          <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline gap-x-2"><span className="text-sm font-bold text-white">{word.en}</span>{word.cardType==='phrase'&&<span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-bold text-violet-300">片語</span>}{word.phonetic&&<span className="text-[10px] text-violet-300">{word.phonetic}</span>}{word.pos&&<span className="text-[10px] text-slate-500 italic">{word.pos}</span>}</span>
-            <span className="mt-1 block text-xs text-emerald-300">{word.zh}</span>
-            {word.ex&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-400">{word.ex.replace(/<br\s*\/?>/gi,' / ')}</span>}
-            {word.root&&<span className="mt-1 block text-[10px] text-slate-500">字源：{word.root}</span>}
-            {word.mem&&<span className="mt-1 block text-[10px] text-slate-500">聯想：{word.mem}</span>}
-            {word.synonyms.length>0&&<span className="mt-1 block text-[10px] text-slate-400">近義：{word.synonyms.join('、')}</span>}
-            {word.antonyms.length>0&&<span className="mt-1 block text-[10px] text-slate-400">反義：{word.antonyms.join('、')}</span>}
-            {word.collocations.length>0&&<span className="mt-1 block text-[10px] text-slate-400">搭配：{word.collocations.join('、')}</span>}
-          </span>
-        </label>)}
-      </div>
-      <button disabled={aiBusy||!aiSelectedIds.length} onClick={saveAiDraftsToBook} className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'正在加入……':'加入所選書本／組別並檢查重複'}</button>
-      <p className="text-[10px] leading-relaxed text-slate-500">加入後會成為原本書庫中的一本書，可直接使用既有翻卡、評級、星號與複習紀錄；學習資料仍保存在本機。</p>
-    </section>
-  )}
-</div>
-)}
 
 {mainMode==='bank'&&(  
 <div className="bg-[#131825] rounded-2xl p-4 mb-4 border border-gray-800 shadow-md space-y-3">  
@@ -1589,6 +1590,7 @@ return(
 )}
 <div className="flex items-center gap-2">
 <span className="text-xs text-gray-400 font-medium">篩選星星：</span>
+<button onClick={()=>{setShowSpecialStarCards(v=>!v);setCurrentIndex(0);setIsFlipped(false)}} className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all ${showSpecialStarCards?'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/60':'bg-gray-900/60 text-gray-500 border-gray-800 hover:text-fuchsia-300'}`}>{showSpecialStarCards?'✦ 返回一般字卡':'✦ 典藏星卡 '+specialStarCount}</button>
 <button onClick={()=>{setBankStarFilter(prev=>({...prev,yellow:!prev.yellow}));setCurrentIndex(0)}} className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all ${bankStarFilter.yellow?'bg-amber-500/20 text-amber-300 border-amber-500/60 shadow-sm':'bg-gray-900/60 text-gray-500 border-gray-800 hover:text-gray-300'}`}>★ 黃星星</button>
 <button onClick={()=>{setBankStarFilter(prev=>({...prev,blue:!prev.blue}));setCurrentIndex(0)}} className={`px-2 py-1 rounded-lg text-xs font-bold border transition-all ${bankStarFilter.blue?'bg-blue-500/20 text-blue-300 border-blue-500/60 shadow-sm':'bg-gray-900/60 text-gray-500 border-gray-800 hover:text-gray-300'}`}>★ 藍星星</button>
 </div>
@@ -1772,7 +1774,8 @@ return(
         const groupIndex=groupWords.findIndex(item=>String(item.id)===String(word.id));
         return <div key={String(word.id)} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
 <span className="min-w-0 flex-1 text-sm font-semibold text-white">{word.en||word.word}</span>
-{word.cardType==='phrase'&&<span className="shrink-0 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-bold text-violet-300">片語</span>}
+{isAiPhraseCard(word)&&<span className="shrink-0 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-bold text-violet-300">片語</span>}
+<button type="button" onClick={()=>toggleSpecialStar(word.id,activeBookId)} title={specialStarredCards[learningKey(word.id)]?'取消典藏星':'設為典藏星'} className={`shrink-0 rounded-md border px-2 py-1 text-xs ${specialStarredCards[learningKey(word.id)]?'border-fuchsia-400/50 bg-fuchsia-500/10 text-fuchsia-200':'border-gray-700 bg-gray-900 text-gray-500'}`}>✦</button>
 <span className="shrink-0 rounded-md bg-white/[.05] px-2 py-1 text-[10px] text-slate-400">{group}</span>
           {editable&&<div className="flex items-center gap-1">
             <button type="button" disabled={groupIndex<=0} onClick={()=>moveCustomWordWithinGroup(word.id,-1)} title="同組上移" className="h-7 w-7 rounded-md border border-gray-700 text-xs text-slate-200 disabled:opacity-25">↑</button>
@@ -1798,7 +1801,7 @@ return(
 {renderCardHeader()}  
 <div className="flex flex-col items-center justify-center text-center my-auto">  
 <span className="text-xs text-indigo-400 font-mono mb-1.5 bg-indigo-950/60 px-2.5 py-0.5 rounded-full border border-indigo-800/50">{currentWord.group||"Group 84"}</span>  
-<h2 className={`font-extrabold text-white tracking-wide mb-3 ${currentWord.cardType==='phrase'?'text-4xl':'text-5xl'}`}>{currentWord.en||currentWord.word}</h2>
+<h2 className={`font-extrabold text-white tracking-wide mb-3 ${isAiPhraseCard(currentWord)?'text-4xl':'text-5xl'}`}>{currentWord.en||currentWord.word}</h2>
 {currentWord.pos&&<span className="text-indigo-400 text-sm italic font-medium bg-indigo-950/40 px-3 py-1 rounded-full border border-indigo-800/50">{currentWord.pos}</span>}  
 </div>  
 <div className="text-center text-gray-500 text-xs flex items-center justify-center gap-1">💡 點擊卡片翻轉查看解釋</div>  
