@@ -838,7 +838,7 @@ const startReviewSession=async()=>{
   });
   if(pool.length===0){setNotice("沒有符合條件的單字；All+ 目前尚未加入單字資料。");return;}
   pool=shuffleArray(pool);
-  if(!isInfiniteCount&&reviewCountInput>0)pool=pool.slice(0,Number(reviewCountInput));
+  if(reviewModeType!=="anki"&&!isInfiniteCount&&reviewCountInput>0)pool=pool.slice(0,Number(reviewCountInput));
   reviewPoolRef.current=pool;
   recentReviewKeysRef.current=[];
   const records=loadLearningRecords();
@@ -852,10 +852,28 @@ const startReviewSession=async()=>{
     setReviewQueue(first?[first]:[]);
     setNotice("已載入 "+pool.length+" 張候選卡；無盡循環沿用原本的熟練度權重與冷卻抽卡。");
   }else{
-    const first=chooseAnkiNextWord(pool,records,loadAnkiCounter(),loadAnkiDailyStats(),ankiSettings);
-    setReviewQueue(first?[first]:[]);
-    if(!first){setNotice("目前沒有可安排的 Anki 卡片；可能是每日新卡／複習上限已用完，或尚未有卡片到達再次出現的張數。");return;}
-    setNotice("已啟動 Anki 張數排程；卡片會在完成指定數量的其他卡片後再次出現。");
+    try{
+      const runtime=await getAnkiFsrsRuntime(ankiSettings.desiredRetention);
+      ankiFsrsRuntimeRef.current=runtime;
+      let migrated=false;
+      pool.forEach(word=>{
+        const key=learningKey(word.id,word.__bookId||activeBookId);
+        const record=normalizeLearningRecord(records[key]);
+        if(!restoreAnkiFsrsCard(record.ankiFsrsCard)){
+          const rebuilt=rebuildAnkiFsrsCardFromHistory(record,key,runtime.scheduler,runtime.Rating);
+          if(rebuilt){records[key]={...record,ankiFsrsCard:serializeAnkiFsrsCard(rebuilt)};migrated=true;}
+        }
+      });
+      if(migrated)saveLearningRecords(records);
+      const first=chooseAnkiNextWord(pool,records,loadAnkiDailyStats(),ankiSettings,Date.now());
+      setReviewQueue(first?[first]:[]);
+      if(!first){setNotice("目前沒有到期的複習卡，也沒有尚未學習的新卡；未到期卡片會依 FSRS 排程在之後出現。");return;}
+      setNotice("已啟動 Anki FSRS-6 排程；到期卡片優先，新卡與複習卡分別遵守每日上限。");
+    }catch(error){
+      console.error("載入 Anki FSRS 失敗：",error);
+      setNotice("無法載入 Anki FSRS 排程器："+(error.message||"請檢查網路連線後重新整理。"));
+      return;
+    }
   }
   setReviewIndex(0);setReviewCompletedCount(0);setIsFlipped(false);setMainMode("review_active");
 };
