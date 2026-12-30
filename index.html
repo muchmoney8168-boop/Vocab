@@ -859,7 +859,7 @@ const startReviewSession=async()=>{
     }));
     allReviewWords=chunks.flat();
   }else if(activeBook.id===BUILTIN_BOOK_ID){
-    const groupNumbers=selectedReviewGroups.map(name=>Number(name.replace("Group ",""))).filter(n=>Number.isInteger(n)&&n>=1&&n<=90);
+    const groupNumbers=selectedReviewGroups.map(name=>Number(name.replace("Group ",""))).filter(n=>Number.isInteger(n)&&n>=1&&n<=90).sort((a,b)=>a-b);
     if(!groupNumbers.length){setNotice("沒有有效的複習組別！");return;}
     allReviewWords=await loadGroups(groupNumbers);if(!Array.isArray(allReviewWords))return;
     allReviewWords=applyWordContentOverrides(BUILTIN_BOOK_ID,allReviewWords).map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));
