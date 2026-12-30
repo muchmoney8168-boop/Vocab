@@ -423,7 +423,11 @@ const[bankViewMode,setBankViewMode]=useState('card');
 const activeBook=books.find(b=>b.id===activeBookId)||BUILTIN_BOOK;
 // 自訂書本以 books[].words 作為唯一資料來源；只有內建核心題庫使用遠端載入的 words 狀態。
 const activeBookWordsSource=activeBook.id===BUILTIN_BOOK_ID?words:(Array.isArray(activeBook.words)?activeBook.words:[]);
-const activeBookWords=activeBookWordsSource.map(word=>{const override=wordContentOverrides[`${activeBook.id}::${String(word.id)}`];return override?{...word,...override}:word;});
+const applyWordContentOverrides=(bookId,wordList)=>(Array.isArray(wordList)?wordList:[]).map(word=>{
+  const override=wordContentOverrides[`${bookId}::${String(word.id)}`];
+  return override?{...word,...override}:word;
+});
+const activeBookWords=applyWordContentOverrides(activeBook.id,activeBookWordsSource);
 const learningKey=(id,bookId=activeBookId)=>String(bookId)+'::'+String(id);
 const availableGroups=Array.from({length:90},(_,i)=>`Group ${i+1}`);
 const bookGroups=activeBook.id===BUILTIN_BOOK_ID?availableGroups:(()=>{const groups=[...new Set([...(activeBook.groups||[]),...activeBookWords.map(w=>w.group||'Group 1')].filter(Boolean))];return groups.length?groups:['Group 1'];})();  
@@ -850,28 +854,31 @@ const startReviewSession=async()=>{
   let allReviewWords=[];
   if(crossBookQuiz){
     const chunks=await Promise.all(selectedReviewBookIds.map(async bookId=>{
-      if(bookId===BUILTIN_BOOK_ID){const data=await loadAllGroups();return data.map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));}
-      const book=books.find(b=>b.id===bookId);return (book?.words||[]).map(w=>({...w,__bookId:bookId,__bookTitle:book.title}));
+      if(bookId===BUILTIN_BOOK_ID){const data=await loadAllGroups();return applyWordContentOverrides(BUILTIN_BOOK_ID,data).map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));}
+      const book=books.find(b=>b.id===bookId);return applyWordContentOverrides(bookId,book?.words).map(w=>({...w,__bookId:bookId,__bookTitle:book?.title||'單字書'}));
     }));
     allReviewWords=chunks.flat();
   }else if(activeBook.id===BUILTIN_BOOK_ID){
     const groupNumbers=selectedReviewGroups.map(name=>Number(name.replace("Group ",""))).filter(n=>Number.isInteger(n)&&n>=1&&n<=90);
     if(!groupNumbers.length){setNotice("沒有有效的複習組別！");return;}
     allReviewWords=await loadGroups(groupNumbers);if(!Array.isArray(allReviewWords))return;
-    allReviewWords=allReviewWords.map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));
+    allReviewWords=applyWordContentOverrides(BUILTIN_BOOK_ID,allReviewWords).map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));
   }else allReviewWords=activeBookWords.filter(w=>selectedReviewGroups.includes(w.group||"Group 1")).map(w=>({...w,__bookId:activeBookId,__bookTitle:activeBook.title}));
   if(requestId!==reviewStartRequestRef.current)return;
   let pool=allReviewWords.filter(word=>{
     const bookId=word.__bookId||activeBookId;
-    if(specialStarredCards[learningKey(word.id,bookId)])return false;
-    if(Object.values(reviewMasteries).some(Boolean)){const mastery=cardMastery[learningKey(word.id,bookId)];if(!mastery||!reviewMasteries[mastery])return false;}
-    const star=starredWords[learningKey(word.id,bookId)]||{yellow:false,blue:false};
+    const cardKey=learningKey(word.id,bookId);
+    if(specialStarredCards[cardKey])return false;
+    const cardType=(word.cardType==='phrase'||(word.generatedByAI&&/\\s/.test(String(word.en||word.word||'').trim())))?'phrase':'word';
+    if(!bankCardTypeFilter[cardType])return false;
+    if(Object.values(reviewMasteries).some(Boolean)){const mastery=cardMastery[cardKey];if(!mastery||!reviewMasteries[mastery])return false;}
+    const star=starredWords[cardKey]||{yellow:false,blue:false};
+    if(bankStarFilter.yellow&&!star.yellow)return false;if(bankStarFilter.blue&&!star.blue)return false;
     if(reviewStars.yellow&&!star.yellow)return false;if(reviewStars.blue&&!star.blue)return false;
     if(reviewModeType!=='anki'&&useDaysFilter&&reviewDaysInput>0){const last=lastReviewedAt[learningKey(word.id,bookId)];if(last&&(Date.now()-last)/(1000*60*60*24)<reviewDaysInput)return false;}
     return true;
   });
   if(pool.length===0){setNotice("沒有符合條件的單字；All+ 目前尚未加入單字資料。");return;}
-  if(reviewModeType!=="anki")pool=shuffleArray(pool);
   if(reviewModeType!=="anki"&&!isInfiniteCount&&reviewCountInput>0)pool=pool.slice(0,Number(reviewCountInput));
   reviewPoolRef.current=pool;
   recentReviewKeysRef.current=[];
@@ -1144,6 +1151,12 @@ const deleteCustomWord=wordId=>{
   const nextWords=(book.words||[]).filter(word=>String(word.id)!==String(wordId));
   persistCustomBookWords(activeBookId,nextWords);
   const records=loadLearningRecords();delete records[learningKey(target.id,activeBookId)];saveLearningRecords(records);
+  const overrideKey=learningKey(target.id,activeBookId),nextOverrides={...wordContentOverrides};
+  if(Object.prototype.hasOwnProperty.call(nextOverrides,overrideKey)){
+    delete nextOverrides[overrideKey];
+    localStorage.setItem(WORD_CONTENT_OVERRIDES_KEY,JSON.stringify(nextOverrides));
+    setWordContentOverrides(nextOverrides);
+  }
   const learning=buildLearningState(records);
   setStats(learning.stats);setStarredWords(learning.starred);setSpecialStarredCards(learning.specialStarred);setCardMastery(learning.mastery);setLastReviewedAt(learning.lastReviewedAt);
   setCurrentIndex(0);setIsFlipped(false);
@@ -1374,6 +1387,7 @@ setAiBusy(true);setAiMessage('正在檢查「'+sourceLabel+'」與目標書本�
     let nextWords=[...(targetBook.words||[])];
     const seenDrafts=new Set();
     let addedCount=0,replacedCount=0,keptCount=0,duplicateDraftCount=0;
+    const replacedCardIds=[];
     selected.forEach((sourceWord,index)=>{
 const normalizedEn=String(sourceWord.en||sourceWord.word||'').trim();if(!normalizedEn)return;
 const word={...sourceWord,en:normalizedEn,cardType:sourceWord.cardType==='phrase'||normalizedEn.split(/\\s+/).filter(Boolean).length>=2?'phrase':'word',generatedByAI:true,root:isBasicRootWord(normalizedEn)?'':String(sourceWord.root||'')};
@@ -1388,8 +1402,9 @@ const matchIndex=nextWords.findIndex(old=>String(old.en||old.word||'').trim().to
           const old=nextWords[matchIndex];
           // 沿用舊卡 ID；學習紀錄以「書本 ID + 字卡 ID」為鍵，因此熟練度、星號、
           // 複習歷史及 Anki FSRS 排程都會隨新內容完整繼承。
-          nextWords=nextWords.filter(item=>!(String(item.en||item.word||'').trim().toLowerCase()===key&&(item.cardType==='phrase'?'phrase':'word')===word.cardType));
-          nextWords.push({...word,id:old.id,group:targetGroup});replacedCount++;
+          nextWords[matchIndex]={...word,id:old.id,group:targetGroup};
+          nextWords=nextWords.filter((item,itemIndex)=>itemIndex===matchIndex||!(String(item.en||item.word||'').trim().toLowerCase()===key&&(item.cardType==='phrase'?'phrase':'word')===word.cardType));
+          replacedCardIds.push(old.id);replacedCount++;
         }
         return;
       }
@@ -1399,6 +1414,12 @@ const matchIndex=nextWords.findIndex(old=>String(old.en||old.word||'').trim().to
       setAiMessage('目標書本中已有全部所選單字，依照「保留舊卡」設定，沒有新增或取代任何卡片。');return;
     }
     const updatedBook={...targetBook,groups:[...new Set([...(targetBook.groups||[]),targetGroup])],words:nextWords};
+    if(replacedCardIds.length){
+      const nextOverrides={...wordContentOverrides};
+      replacedCardIds.forEach(id=>{delete nextOverrides[`${targetId}::${String(id)}`];});
+      localStorage.setItem(WORD_CONTENT_OVERRIDES_KEY,JSON.stringify(nextOverrides));
+      setWordContentOverrides(nextOverrides);
+    }
     const nextBooks=[...books.filter(book=>book.id!==targetId),updatedBook];
     saveBooks(nextBooks);setBooks(nextBooks);setActiveBookId(targetId);setWords(nextWords);
     setSelectedBankGroup(targetGroup);setSelectedReviewGroups([targetGroup]);setCurrentIndex(Math.max(0,nextWords.filter(word=>(word.group||'Group 1')===targetGroup).length-1));setIsFlipped(false);setBankViewMode('card');setMainMode('bank');
@@ -1995,7 +2016,7 @@ return(
 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">  
 <button type="button" onClick={()=>setReviewModeType('single')} className={`p-3 rounded-xl border text-left transition-all ${reviewModeType==='single'?'bg-indigo-950/80 border-indigo-500 text-white shadow-md':'bg-gray-900/60 border-gray-800 text-gray-400 hover:bg-gray-900'}`}>  
 <div className="text-xs font-bold text-indigo-300 mb-1">🏆 單次闖關模式</div>  
-<div className="text-[11px] text-gray-400 leading-normal">打亂排序，每張卡片只出現一次，全答完後恭喜過關。</div>  
+<div className="text-[11px] text-gray-400 leading-normal">依照書庫中的組別與字卡順序，每張卡片只出現一次；調整排序後會同步反映。</div>  
 </button>  
 <button type="button" onClick={()=>setReviewModeType('endless')} className={`p-3 rounded-xl border text-left transition-all ${reviewModeType==='endless'?'bg-indigo-950/80 border-indigo-500 text-white shadow-md':'bg-gray-900/60 border-gray-800 text-gray-400 hover:bg-gray-900'}`}>  
 <div className="text-xs font-bold text-indigo-300 mb-1">♾️️ 無盡循環模式</div>  
