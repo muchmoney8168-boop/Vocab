@@ -106,10 +106,11 @@ const FIREBASE_CONFIG = {
 };
 const DAILY_PHRASES_KEY = 'vocab_ai_daily_phrases_v1';
 const DAILY_ROOT_KEY = 'vocab_ai_daily_root_v1';
+const WORD_CONTENT_OVERRIDES_KEY = 'vocab_word_content_overrides_v1';
 const CLOUD_STORAGE_KEYS = [
   LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
   'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
-  DAILY_PHRASES_KEY, DAILY_ROOT_KEY, 'vocab_ai_token_total_v1'
+  DAILY_PHRASES_KEY, DAILY_ROOT_KEY, WORD_CONTENT_OVERRIDES_KEY, 'vocab_ai_token_total_v1'
 ];
 let cloudSyncUser = null;
 let cloudSyncReady = false;
@@ -194,6 +195,13 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
   const cloudAnkiSettings=parseCloudValue(cloudData[ANKI_SETTINGS_KEY],null);
   const selectedAnkiSettings=!localAnkiSettings?cloudAnkiSettings:!cloudAnkiSettings?localAnkiSettings:((Number(localAnkiSettings.updatedAt)||0)>=(Number(cloudAnkiSettings.updatedAt)||0)?localAnkiSettings:cloudAnkiSettings);
   const mergedAnkiCounter=Math.max(Number(localData[ANKI_COUNTER_KEY])||0,Number(cloudData[ANKI_COUNTER_KEY])||0);
+  const localWordOverrides=parseCloudValue(localData[WORD_CONTENT_OVERRIDES_KEY],{});
+  const cloudWordOverrides=parseCloudValue(cloudData[WORD_CONTENT_OVERRIDES_KEY],{});
+  const mergedWordOverrides={};
+  for(const key of new Set([...Object.keys(cloudWordOverrides||{}),...Object.keys(localWordOverrides||{})])){
+    const localOverride=localWordOverrides?.[key],cloudOverride=cloudWordOverrides?.[key];
+    mergedWordOverrides[key]=!localOverride?cloudOverride:!cloudOverride?localOverride:((Number(localOverride.updatedAt)||0)>=(Number(cloudOverride.updatedAt)||0)?localOverride:cloudOverride);
+  }
   const localTokens = Number(localData['vocab_ai_token_total_v1']) || 0;
   const cloudTokens = Number(cloudData['vocab_ai_token_total_v1']) || 0;
   return {
@@ -207,6 +215,7 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
     'vocab_ai_daily_translation_v1': challenge ? JSON.stringify(challenge) : null,
     [DAILY_PHRASES_KEY]: phrases ? JSON.stringify(phrases) : null,
     [DAILY_ROOT_KEY]: root ? JSON.stringify(root) : null,
+    [WORD_CONTENT_OVERRIDES_KEY]: JSON.stringify(mergedWordOverrides),
     'vocab_ai_token_total_v1': String(Math.max(localTokens, cloudTokens))
   };
 };
@@ -343,6 +352,7 @@ setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
       const dailyRoot = parseCloudValue(merged[DAILY_ROOT_KEY], null);
       setAiDailyRoot(dailyRoot);
       setAiRootSelectedIds(Array.isArray(dailyRoot?.selectedIds)?dailyRoot.selectedIds:(dailyRoot?.words || []).map(item => item.id));
+      setWordContentOverrides(parseCloudValue(merged[WORD_CONTENT_OVERRIDES_KEY], {}));
       setAiUsageTotal(Number(merged['vocab_ai_token_total_v1']) || 0);
       cloudSyncReady = true;
       await writeCloudSnapshot();
@@ -395,6 +405,8 @@ const[aiDailyRoot,setAiDailyRoot]=useState(()=>{try{return JSON.parse(localStora
 const[aiRootSelectedIds,setAiRootSelectedIds]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null');return Array.isArray(saved?.selectedIds)?saved.selectedIds:(saved?.words||[]).map(item=>item.id)}catch{return []}});
 const isDailyContentVisible=item=>!!item&&(item.date===localDayKey()||item.locked===true);
 const[aiUsageTotal,setAiUsageTotal]=useState(()=>Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0);
+const[wordContentOverrides,setWordContentOverrides]=useState(()=>{try{return JSON.parse(localStorage.getItem(WORD_CONTENT_OVERRIDES_KEY)||'{}')||{}}catch{return {}}});
+const[regenerateConfirmTarget,setRegenerateConfirmTarget]=useState(null);
   
 const[mainMode,setMainMode]=useState('home');
 const[dailyActivity,setDailyActivity]=useState(()=>loadDailyActivity());
@@ -410,7 +422,8 @@ const[aiDuplicatePolicy,setAiDuplicatePolicy]=useState('keep');
 const[bankViewMode,setBankViewMode]=useState('card');
 const activeBook=books.find(b=>b.id===activeBookId)||BUILTIN_BOOK;
 // 自訂書本以 books[].words 作為唯一資料來源；只有內建核心題庫使用遠端載入的 words 狀態。
-const activeBookWords=activeBook.id===BUILTIN_BOOK_ID?words:(Array.isArray(activeBook.words)?activeBook.words:[]);
+const activeBookWordsSource=activeBook.id===BUILTIN_BOOK_ID?words:(Array.isArray(activeBook.words)?activeBook.words:[]);
+const activeBookWords=activeBookWordsSource.map(word=>{const override=wordContentOverrides[`${activeBook.id}::${String(word.id)}`];return override?{...word,...override}:word;});
 const learningKey=(id,bookId=activeBookId)=>String(bookId)+'::'+String(id);
 const availableGroups=Array.from({length:90},(_,i)=>`Group ${i+1}`);
 const bookGroups=activeBook.id===BUILTIN_BOOK_ID?availableGroups:(()=>{const groups=[...new Set([...(activeBook.groups||[]),...activeBookWords.map(w=>w.group||'Group 1')].filter(Boolean))];return groups.length?groups:['Group 1'];})();  
@@ -922,7 +935,7 @@ const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0
     }).filter(event=>event.at).sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
     const backup={
       format:'lexicon-studio-progress-backup',
-      version:6,
+      version:7,
       exportedAt:new Date().toISOString(),
       learningRecords:records,
       reviewHistory,
@@ -935,6 +948,7 @@ aiTranslationHistory:Array.isArray(aiTranslationHistory)?aiTranslationHistory:[]
 aiDailyTranslation,
 aiDailyPhrases,
 aiDailyRoot,
+wordContentOverrides:JSON.parse(localStorage.getItem(WORD_CONTENT_OVERRIDES_KEY)||'{}')||{},
 aiTokenTotal
     };
     const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
@@ -1029,6 +1043,16 @@ if(backup.aiDailyPhrases){
       const selected=current&&String(current.date||'')>String(backup.aiDailyRoot.date||'')?current:backup.aiDailyRoot;
       localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(selected));
       setAiDailyRoot(selected);setAiRootSelectedIds(Array.isArray(selected.selectedIds)?selected.selectedIds:(selected.words||[]).map(item=>item.id));
+    }
+    if(backup.wordContentOverrides&&typeof backup.wordContentOverrides==='object'&&!Array.isArray(backup.wordContentOverrides)){
+      const currentOverrides=JSON.parse(localStorage.getItem(WORD_CONTENT_OVERRIDES_KEY)||'{}')||{};
+      const mergedOverrides={...currentOverrides};
+      Object.entries(backup.wordContentOverrides).forEach(([key,value])=>{
+        const old=mergedOverrides[key];
+        if(!old||(Number(value?.updatedAt)||0)>=(Number(old.updatedAt)||0))mergedOverrides[key]=value;
+      });
+      localStorage.setItem(WORD_CONTENT_OVERRIDES_KEY,JSON.stringify(mergedOverrides));
+      setWordContentOverrides(mergedOverrides);
     }
     if(Number.isFinite(Number(backup.aiTokenTotal))){
       const mergedTokenTotal=Math.max(Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0,Number(backup.aiTokenTotal)||0);
@@ -1157,6 +1181,56 @@ const callGeminiApi=async(payload)=>{
     setAiUsageTotal(total);
   }
   return data.result;
+};
+const requestRegenerateCurrentCard=()=>{
+  if(mainMode!=='bank'||bankViewMode!=='card'||!currentWord?.id||isAiPhraseCard(currentWord))return;
+  setRegenerateConfirmTarget({bookId:currentWordBookId,wordId:currentWord.id,en:String(currentWord.en||currentWord.word||'').trim()});
+};
+const confirmRegenerateCurrentCard=async()=>{
+  const target=regenerateConfirmTarget;
+  if(!target||aiBusy)return;
+  if(target.bookId!==activeBookId){setRegenerateConfirmTarget(null);setNotice('目前書本已切換，請重新選擇要生成的字卡。');return;}
+  const book=books.find(item=>item.id===target.bookId);
+  const original=activeBookWords.find(item=>String(item.id)===String(target.wordId));
+  if(!book||!original||!target.en){setRegenerateConfirmTarget(null);setNotice('找不到這張字卡，請重新整理後再試。');return;}
+  if(isAiPhraseCard(original)){setRegenerateConfirmTarget(null);setNotice('重新生成單張字卡目前只支援單字卡。');return;}
+  setAiBusy(true);
+  setNotice('正在重新生成「'+target.en+'」的字卡內容……');
+  try{
+    const result=await callGeminiApi({
+      action:'vocabulary',
+      words:target.en,
+      instruction:'這是既有單字卡的單張重新生成。英文單字必須維持為「'+target.en+'」，只重新整理中文釋義、詞性、音標、自然例句與翻譯、可靠字根分析、記憶方法、近義詞、反義詞及常見搭配。遵守字根優先但不可硬拆的記憶法規則；不要生成其他單字或片語。'
+    });
+    const generated=normalizeAiCards(result.cards).find(item=>item.en.toLowerCase()===target.en.toLowerCase()&&item.cardType!=='phrase');
+    if(!generated)throw new Error('AI 沒有回傳這個單字的有效新卡片，原卡沒有變更。');
+    const contentPatch={
+      pos:generated.pos,phonetic:generated.phonetic,zh:generated.zh,ex:generated.ex,
+      root:generated.root,mem:generated.mem,synonyms:generated.synonyms,
+      antonyms:generated.antonyms,collocations:generated.collocations
+    };
+    if(book.builtin||book.managed){
+      const key=String(target.bookId)+'::'+String(target.wordId);
+      setWordContentOverrides(previous=>{
+        const next={...previous,[key]:{...(previous[key]||{}),...contentPatch,updatedAt:Date.now()}};
+        localStorage.setItem(WORD_CONTENT_OVERRIDES_KEY,JSON.stringify(next));
+        return next;
+      });
+    }else{
+      const nextWords=(book.words||[]).map(item=>String(item.id)===String(target.wordId)?{...item,...contentPatch}:item);
+      if(!nextWords.some(item=>String(item.id)===String(target.wordId)))throw new Error('書本中已找不到這張卡，原卡沒有變更。');
+      const nextBooks=books.map(item=>item.id===target.bookId?{...item,words:nextWords}:item);
+      saveBooks(nextBooks);setBooks(nextBooks);
+      if(target.bookId===activeBookId)setWords(nextWords);
+    }
+    setRegenerateConfirmTarget(null);
+    setIsFlipped(true);
+    setNotice('「'+target.en+'」已重新生成。原卡 ID、位置、熟練度、星號及複習紀錄都已保留。');
+  }catch(error){
+    setNotice('重新生成失敗：'+(error.message||'請稍後再試。'));
+  }finally{
+    setAiBusy(false);
+  }
 };
 const runAiVocabulary=async()=>{
   if(!aiWordsInput.trim()){setAiMessage('請先輸入英文單字。');return;}
@@ -2096,8 +2170,9 @@ return(
 <div className="mt-3 space-y-2 text-xs text-left">  
 {currentWord.root&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">字根字源：</span><span className="text-gray-300">{currentWord.root}</span></div>}  
 {currentWord.mem&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">{isAiPhraseCard(currentWord)?'意思怎麼來的：':'記憶聯想：'}</span><span className="text-gray-300">{currentWord.mem}</span></div>}  
-</div>  
-</div>  
+</div>
+{mainMode==='bank'&&!isAiPhraseCard(currentWord)&&<button type="button" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="mt-3 w-full rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2.5 text-xs font-semibold text-violet-200 hover:bg-violet-500/20 disabled:opacity-40">{aiBusy?'AI 正在處理……':'↻ 重新生成這張單字卡'}</button>}
+</div>
   
 <div className="grid grid-cols-4 gap-1.5 mt-4 pt-2 border-t border-gray-800">  
 <button onClick={e=>{e.stopPropagation();handleRate('red',currentWord.id)}} className="py-2.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 text-xs font-semibold transition-colors active:scale-95 text-center" title="沒聽過/完全不記得（Again）">🔴 陌生</button>  
@@ -2132,6 +2207,17 @@ return(
 </nav>
 
 {showCreateBookModal&&<div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onClick={()=>setShowCreateBookModal(false)}><div className="w-full max-w-sm rounded-2xl border border-violet-500/30 bg-[#131825] p-5 shadow-2xl" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between mb-4"><h3 className="text-base font-bold text-white">新增自訂書本</h3><button onClick={()=>setShowCreateBookModal(false)} className="text-slate-400">✕</button></div><label className="block text-xs font-semibold text-slate-300">書本名稱<input autoFocus value={createBookTitle} onChange={e=>setCreateBookTitle(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&createBookTitle.trim())createCustomBook(createBookTitle);}} placeholder="例如：英文閱讀單字" className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 text-sm text-white outline-none focus:border-violet-500"/></label><p className="mt-2 text-[10px] text-slate-500">建立後會自動建立 Group 1，可再自行新增其他組別。</p><div className="mt-4 flex gap-2"><button onClick={()=>setShowCreateBookModal(false)} className="flex-1 rounded-xl border border-gray-700 py-2.5 text-xs text-slate-300">取消</button><button disabled={!createBookTitle.trim()} onClick={()=>createCustomBook(createBookTitle)} className="flex-1 rounded-xl bg-violet-600 py-2.5 text-xs font-bold text-white disabled:opacity-40">建立書本</button></div></div></div>}
+{regenerateConfirmTarget&&<div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onClick={()=>!aiBusy&&setRegenerateConfirmTarget(null)}>
+  <div className="w-full max-w-sm rounded-2xl border border-violet-500/30 bg-[#131825] p-5 shadow-2xl" onClick={e=>e.stopPropagation()}>
+    <h3 className="text-base font-bold text-white">重新生成這張單字卡？</h3>
+    <p className="mt-2 text-sm leading-relaxed text-slate-300">即將重新整理「<strong className="text-violet-200">{regenerateConfirmTarget.en}</strong>」的詞義、音標、例句、字根、記憶方法與搭配詞，並覆蓋目前卡片內容。</p>
+    <p className="mt-2 text-[11px] leading-relaxed text-emerald-300">原單字、卡片位置、熟練度、星號及複習紀錄都會保留。這次操作會使用 AI 額度。</p>
+    <div className="mt-4 flex gap-2">
+      <button type="button" disabled={aiBusy} onClick={()=>setRegenerateConfirmTarget(null)} className="flex-1 rounded-xl border border-gray-700 py-2.5 text-xs text-slate-300 disabled:opacity-40">取消</button>
+      <button type="button" disabled={aiBusy} onClick={confirmRegenerateCurrentCard} className="flex-1 rounded-xl bg-violet-600 py-2.5 text-xs font-bold text-white disabled:opacity-40">{aiBusy?'重新生成中……':'確認重新生成'}</button>
+    </div>
+  </div>
+</div>}
 {showHelpModal&&(  
 <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={()=>setShowHelpModal(false)}>  
 <div className="bg-[#131825] border border-gray-800 rounded-2xl p-6 max-w-sm w-full shadow-2xl text-left" onClick={e=>e.stopPropagation()}>  
