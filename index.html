@@ -409,8 +409,11 @@ const[aiTargetGroup,setAiTargetGroup]=useState('Group 1');
 const[aiDuplicatePolicy,setAiDuplicatePolicy]=useState('keep');
 const[bankViewMode,setBankViewMode]=useState('card');
 const activeBook=books.find(b=>b.id===activeBookId)||BUILTIN_BOOK;
+// 自訂書本以 books[].words 作為唯一資料來源；只有內建核心題庫使用遠端載入的 words 狀態。
+const activeBookWords=activeBook.id===BUILTIN_BOOK_ID?words:(Array.isArray(activeBook.words)?activeBook.words:[]);
 const learningKey=(id,bookId=activeBookId)=>String(bookId)+'::'+String(id);
-const bookGroups=activeBook.id===BUILTIN_BOOK_ID?Array.from({length:90},(_,i)=>'Group '+(i+1)):(()=>{const groups=[...new Set([...(activeBook.groups||[]),...(activeBook.words||words).map(w=>w.group||'Group 1')].filter(Boolean))];return groups.length?groups:['Group 1'];})();  
+const availableGroups=Array.from({length:90},(_,i)=>`Group ${i+1}`);
+const bookGroups=activeBook.id===BUILTIN_BOOK_ID?availableGroups:(()=>{const groups=[...new Set([...(activeBook.groups||[]),...activeBookWords.map(w=>w.group||'Group 1')].filter(Boolean))];return groups.length?groups:['Group 1'];})();  
 const[selectedBankGroup,setSelectedBankGroup]=useState('ALL');  
 const[showGroupPicker,setShowGroupPicker]=useState(false);  
 const[groupInput,setGroupInput]=useState('1');  
@@ -419,6 +422,7 @@ const[bankStarFilter,setBankStarFilter]=useState({yellow:false,blue:false});
 const[showSpecialStarCards,setShowSpecialStarCards]=useState(false);
 const[bankCardTypeFilter,setBankCardTypeFilter]=useState({word:true,phrase:true});
 const[selectedReviewGroups,setSelectedReviewGroups]=useState(['Group 1']);
+const reviewGroupSyncRef=useRef({bookId:null,groupsByBook:{}});
 const[crossBookQuiz,setCrossBookQuiz]=useState(false);
 const[selectedReviewBookIds,setSelectedReviewBookIds]=useState([BUILTIN_BOOK_ID,'allplus']);  
 const[ankiSettings,setAnkiSettings]=useState(()=>loadAnkiSettings());
@@ -482,6 +486,25 @@ return null;
 };  
   
 useEffect(()=>{setIsLoading(false);},[]);
+// 換書時以該書全部組別作為預設範圍；若原本已全選，書本新增組別時也自動選取新組別。
+// 若使用者刻意只選部分組別，則保留其選擇，並移除已不存在的組別。
+useEffect(()=>{
+  const sync=reviewGroupSyncRef.current;
+  const nextGroups=bookGroups;
+  if(sync.bookId!==activeBookId){
+    setSelectedReviewGroups(activeBookId===BUILTIN_BOOK_ID?['Group 1']:[...nextGroups]);
+  }else{
+    const previousGroups=sync.groupsByBook[activeBookId]||[];
+    setSelectedReviewGroups(previous=>{
+      const hadAllGroups=previousGroups.length>0&&previousGroups.every(group=>previous.includes(group));
+      return hadAllGroups?[...nextGroups]:previous.filter(group=>nextGroups.includes(group));
+    });
+  }
+  reviewGroupSyncRef.current={
+    bookId:activeBookId,
+    groupsByBook:{...sync.groupsByBook,[activeBookId]:[...nextGroups]}
+  };
+},[activeBookId,bookGroups.join('\\u001f')]);
 // All+ 採用動態組別清單：新增組別時只需新增 JSON，並更新 groups.json，不必改主程式。
 useEffect(()=>{
   let cancelled=false;
@@ -513,8 +536,6 @@ useEffect(()=>{
   loadAllPlus();
   return()=>{cancelled=true;};
 },[activeBookId]);  
-  
-const availableGroups=Array.from({length:90},(_,i)=>`Group ${i+1}`);  
   
 const fetchGroupData=async groupNumber=>{  
 if(groupCacheRef.current[groupNumber])return groupCacheRef.current[groupNumber];  
@@ -594,7 +615,7 @@ return null;
 }finally{setIsLoading(false)}  
 };  
   
-const bankFilteredWords=words.filter(word=>{
+const bankFilteredWords=activeBookWords.filter(word=>{
 const grp=word.group||"Group 84";
 if(selectedBankGroup!=='ALL'&&grp!==selectedBankGroup)return false;
 const key=learningKey(word.id);
@@ -825,7 +846,7 @@ const startReviewSession=async()=>{
     if(!groupNumbers.length){setNotice("沒有有效的複習組別！");return;}
     allReviewWords=await loadGroups(groupNumbers);if(!Array.isArray(allReviewWords))return;
     allReviewWords=allReviewWords.map(w=>({...w,__bookId:BUILTIN_BOOK_ID,__bookTitle:BUILTIN_BOOK.title}));
-  }else allReviewWords=(activeBook.words||words).filter(w=>selectedReviewGroups.includes(w.group||"Group 1")).map(w=>({...w,__bookId:activeBookId,__bookTitle:activeBook.title}));
+  }else allReviewWords=activeBookWords.filter(w=>selectedReviewGroups.includes(w.group||"Group 1")).map(w=>({...w,__bookId:activeBookId,__bookTitle:activeBook.title}));
   if(requestId!==reviewStartRequestRef.current)return;
   let pool=allReviewWords.filter(word=>{
     const bookId=word.__bookId||activeBookId;
@@ -1293,6 +1314,8 @@ const matchIndex=nextWords.findIndex(old=>String(old.en||old.word||'').trim().to
         keptCount++;
         if(aiDuplicatePolicy==='replace'){
           const old=nextWords[matchIndex];
+          // 沿用舊卡 ID；學習紀錄以「書本 ID + 字卡 ID」為鍵，因此熟練度、星號、
+          // 複習歷史及 Anki FSRS 排程都會隨新內容完整繼承。
           nextWords=nextWords.filter(item=>!(String(item.en||item.word||'').trim().toLowerCase()===key&&(item.cardType==='phrase'?'phrase':'word')===word.cardType));
           nextWords.push({...word,id:old.id,group:targetGroup});replacedCount++;
         }
@@ -1848,7 +1871,7 @@ return(
   
 <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-3 space-y-3">
   <label className="block text-xs font-semibold text-gray-300">目前設定書本
-    <select value={activeBookId} onChange={e=>{const id=e.target.value;const book=books.find(b=>b.id===id)||BUILTIN_BOOK;setActiveBookId(id);const groups=id===BUILTIN_BOOK_ID?availableGroups:[...new Set([...(book.groups||[]),...(book.words||[]).map(w=>w.group||'Group 1')])];setSelectedReviewGroups(groups.length?[groups[0]]:[]);setIsFlipped(false);}} className="mt-2 w-full bg-gray-950 border border-gray-700 text-white text-sm rounded-xl px-3 py-2.5 focus:outline-none focus:border-violet-500">{books.map(book=><option key={book.id} value={book.id}>{book.title}</option>)}</select>
+    <select value={activeBookId} onChange={e=>{const id=e.target.value;const book=books.find(b=>b.id===id)||BUILTIN_BOOK;setActiveBookId(id);const groups=id===BUILTIN_BOOK_ID?availableGroups:[...new Set([...(book.groups||[]),...(book.words||[]).map(w=>w.group||'Group 1')])];setSelectedReviewGroups(id===BUILTIN_BOOK_ID?['Group 1']:(groups.length?groups:['Group 1']));setIsFlipped(false);}} className="mt-2 w-full bg-gray-950 border border-gray-700 text-white text-sm rounded-xl px-3 py-2.5 focus:outline-none focus:border-violet-500">{books.map(book=><option key={book.id} value={book.id}>{book.title}</option>)}</select>
   </label>
   <div className="flex items-center justify-between pt-2 border-t border-gray-800">
     <span className="text-xs font-semibold text-gray-300">測驗範圍</span>
