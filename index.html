@@ -2174,7 +2174,7 @@ return(
 {currentWord.root&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">字根字源：</span><span className="text-gray-300">{currentWord.root}</span></div>}  
 {currentWord.mem&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">{isAiPhraseCard(currentWord)?'片語說明：':'記憶聯想：'}</span><span className="text-gray-300">{currentWord.mem}</span></div>}  
 </div>
-{mainMode==='bank'&&!isAiPhraseCard(currentWord)&&<button type="button" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="mt-3 w-full rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2.5 text-xs font-semibold text-violet-200 hover:bg-violet-500/20 disabled:opacity-40">{aiBusy?'AI 正在處理……':'↻ 重新生成這張單字卡'}</button>}
+{mainMode==='bank'&&!isAiPhraseCard(currentWord)&&<div className="mt-1 flex justify-end"><button type="button" aria-label="重新生成這張單字卡" title="重新生成這張單字卡" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="rounded-full px-2 py-1 text-[10px] text-slate-500/60 hover:text-violet-300 hover:bg-violet-500/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-violet-400 disabled:opacity-30">{aiBusy?'生成中…':'↻'}</button></div>}
 </div>
   
 <div className="grid grid-cols-4 gap-1.5 mt-4 pt-2 border-t border-gray-800">  
