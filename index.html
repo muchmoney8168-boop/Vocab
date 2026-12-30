@@ -1203,7 +1203,7 @@ const confirmRegenerateCurrentCard=async()=>{
       instruction:'這是既有單字卡的單張重新生成。英文單字必須維持為「'+target.en+'」，只重新整理中文釋義、詞性、音標、自然例句與翻譯、可靠字根分析、記憶方法、近義詞、反義詞及常見搭配。遵守字根優先但不可硬拆的記憶法規則；不要生成其他單字或片語。'
     });
     const generated=normalizeAiCards(result.cards).find(item=>item.en.toLowerCase()===target.en.toLowerCase()&&item.cardType!=='phrase');
-    if(!generated)throw new Error('AI 沒有回傳這個單字的有效新卡片，原卡沒有變更。');
+    if(!generated||!generated.zh||!generated.ex)throw new Error('AI 沒有回傳完整的新單字卡（至少需要中文釋義與例句），原卡沒有變更。');
     const contentPatch={
       pos:generated.pos,phonetic:generated.phonetic,zh:generated.zh,ex:generated.ex,
       root:generated.root,mem:generated.mem,synonyms:generated.synonyms,
@@ -1211,11 +1211,9 @@ const confirmRegenerateCurrentCard=async()=>{
     };
     if(book.builtin||book.managed){
       const key=String(target.bookId)+'::'+String(target.wordId);
-      setWordContentOverrides(previous=>{
-        const next={...previous,[key]:{...(previous[key]||{}),...contentPatch,updatedAt:Date.now()}};
-        localStorage.setItem(WORD_CONTENT_OVERRIDES_KEY,JSON.stringify(next));
-        return next;
-      });
+      const nextOverrides={...wordContentOverrides,[key]:{...(wordContentOverrides[key]||{}),...contentPatch,updatedAt:Date.now()}};
+      localStorage.setItem(WORD_CONTENT_OVERRIDES_KEY,JSON.stringify(nextOverrides));
+      setWordContentOverrides(nextOverrides);
     }else{
       const nextWords=(book.words||[]).map(item=>String(item.id)===String(target.wordId)?{...item,...contentPatch}:item);
       if(!nextWords.some(item=>String(item.id)===String(target.wordId)))throw new Error('書本中已找不到這張卡，原卡沒有變更。');
