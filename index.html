@@ -1857,7 +1857,7 @@ return(
             <input type="checkbox" checked={aiPhraseSelectedIds.includes(item.id)} onChange={e=>updateDailySelection('phrases',e.target.checked?[...aiPhraseSelectedIds,item.id]:aiPhraseSelectedIds.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
             <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-sm font-bold text-white">{item.phrase}</span><span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-300">片語</span>{item.group&&<span className="text-[9px] text-slate-500">{item.group}</span>}</span>
               <span className="mt-1 block text-xs text-emerald-300">{item.meaning}</span>
-              {item.explanation&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-300">補充說明：{item.explanation}</span>}
+              {item.explanation&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-300">拆解組合：{item.explanation}</span>}
               {item.similarTo&&<span className="mt-1 block text-[10px] leading-relaxed text-sky-200">容易混淆：{item.similarTo}</span>}
               {item.difference&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-300">差異：{item.difference}</span>}
               {item.coreWord&&<span className="mt-1 block text-[10px] text-sky-300">核心詞：{item.coreWord}</span>}
@@ -2195,7 +2195,7 @@ return(
 {currentWord.root&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">字根字源：</span><span className="text-gray-300">{currentWord.root}</span></div>}  
 {currentWord.mem&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">{isAiPhraseCard(currentWord)?'片語說明：':'記憶聯想：'}</span><span className="text-gray-300">{currentWord.mem}</span></div>}  
 </div>
-{mainMode==='bank'&&!isAiPhraseCard(currentWord)&&<div className="mt-1 flex justify-end"><button type="button" aria-label="重新生成這張單字卡" title="重新生成這張單字卡" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="rounded-full px-2 py-1 text-[10px] text-slate-500/60 hover:text-violet-300 hover:bg-violet-500/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-violet-400 disabled:opacity-30">{aiBusy?'生成中…':'↻'}</button></div>}
+{mainMode==='bank'&&!isAiPhraseCard(currentWord)&&<div className="mt-1 flex justify-end"><button type="button" aria-label="重新生成這張單字卡" title="重新生成這張單字卡" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="min-w-[36px] min-h-[36px] rounded-full border border-gray-800/70 px-2 py-1 text-[11px] text-slate-400/70 transition-colors hover:border-violet-500/30 hover:text-violet-300 hover:bg-violet-500/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-violet-400 disabled:opacity-30">{aiBusy?'生成中…':'↻'}</button></div>}
 </div>
   
 <div className="grid grid-cols-4 gap-1.5 mt-4 pt-2 border-t border-gray-800">  
