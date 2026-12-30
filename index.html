@@ -1418,8 +1418,9 @@ const generateAiDailyPhrases=async()=>{
     const stamp=Date.now();
     const items=(Array.isArray(result.items)?result.items:[]).slice(0,8).map((item,index)=>({
       id:'daily_phrase_'+stamp+'_'+index,
-      phrase:String(item.phrase||'').trim(),meaning:String(item.meaning||'').trim(),literalExplanation:String(item.literalExplanation||'').trim(),example:String(item.example||'').trim(),
+      phrase:String(item.phrase||'').trim(),meaning:String(item.meaning||'').trim(),explanation:String(item.explanation||item.literalExplanation||'').trim(),example:String(item.example||'').trim(),
       group:String(item.group||result.group||'').trim(),coreWord:String(item.coreWord||result.coreWord||'').trim(),
+      similarTo:String(item.similarTo||'').trim(),difference:String(item.difference||'').trim(),examPoint:String(item.examPoint||'').trim(),context:String(item.context||'').trim(),
       collocations:Array.isArray(item.collocations)?item.collocations.map(value=>String(value||'').trim()).filter(Boolean):[]
     })).filter(item=>item.phrase);
     if(!items.length)throw new Error('AI 沒有產生可用的片語。');
@@ -1462,7 +1463,7 @@ const toggleTranslationFavorite=record=>{
 const saveDailyPhraseCards=()=>{
   const selected=(aiDailyPhrases?.items||[]).filter(item=>aiPhraseSelectedIds.includes(item.id)).map(item=>({
     id:item.id,en:item.phrase,pos:'phr.',zh:item.meaning,ex:item.example,root:'',
-    mem:item.literalExplanation||'',
+    mem:item.explanation||'',
     synonyms:[],antonyms:[],collocations:item.collocations||[],cardType:'phrase',generatedByAI:true
   }));
   return saveAiDraftsToBook(selected,'每日片語');
@@ -1707,7 +1708,7 @@ return(
             <span className="mt-1 block text-xs text-emerald-300">{word.zh}</span>
             {word.ex&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-400">{word.ex.replace(/<br\s*\/?>/gi,' / ')}</span>}
             {word.root&&<span className="mt-1 block text-[10px] text-slate-500">字源：{word.root}</span>}
-            {word.mem&&<span className="mt-1 block text-[10px] text-slate-500">{isAiPhraseCard(word)?'意思怎麼來的：':'聯想：'}{word.mem}</span>}
+            {word.mem&&<span className="mt-1 block text-[10px] text-slate-500">{isAiPhraseCard(word)?'片語說明：':'聯想：'}{word.mem}</span>}
             {word.synonyms.length>0&&<span className="mt-1 block text-[10px] text-slate-400">近義：{word.synonyms.join('、')}</span>}
             {word.antonyms.length>0&&<span className="mt-1 block text-[10px] text-slate-400">反義：{word.antonyms.join('、')}</span>}
             {word.collocations.length>0&&<span className="mt-1 block text-[10px] text-slate-400">搭配：{word.collocations.join('、')}</span>}
@@ -1837,9 +1838,13 @@ return(
             <input type="checkbox" checked={aiPhraseSelectedIds.includes(item.id)} onChange={e=>updateDailySelection('phrases',e.target.checked?[...aiPhraseSelectedIds,item.id]:aiPhraseSelectedIds.filter(id=>id!==item.id))} className="mt-1 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
             <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-sm font-bold text-white">{item.phrase}</span><span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-300">片語</span>{item.group&&<span className="text-[9px] text-slate-500">{item.group}</span>}</span>
               <span className="mt-1 block text-xs text-emerald-300">{item.meaning}</span>
-              {item.literalExplanation&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-300">意思怎麼來的：{item.literalExplanation}</span>}
+              {item.explanation&&<span className="mt-1 block text-[11px] leading-relaxed text-slate-300">補充說明：{item.explanation}</span>}
+              {item.similarTo&&<span className="mt-1 block text-[10px] leading-relaxed text-sky-200">容易混淆：{item.similarTo}</span>}
+              {item.difference&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-300">差異：{item.difference}</span>}
               {item.coreWord&&<span className="mt-1 block text-[10px] text-sky-300">核心詞：{item.coreWord}</span>}
               {item.collocations?.length>0&&<span className="mt-1 block text-[10px] text-slate-400">常見搭配：{item.collocations.join('、')}</span>}
+              {item.examPoint&&<span className="mt-1 block text-[10px] leading-relaxed text-amber-200">用法提醒：{item.examPoint}</span>}
+              {item.context&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-500">常見語境：{item.context}</span>}
               {item.example&&<span className="mt-1 block text-[10px] leading-relaxed text-slate-500">{item.example.replace(/<br\s*\/?>/gi,' / ')}</span>}
             </span>
           </label>)}
@@ -2169,7 +2174,7 @@ return(
 {Array.isArray(currentWord.collocations)&&currentWord.collocations.length>0&&<div className="mt-2 rounded-lg border border-gray-800 bg-gray-900/60 p-2.5 text-sm text-left"><span className="font-semibold text-sky-300">常見搭配：</span><span className="text-gray-200">{currentWord.collocations.join(", ")}</span></div>}  
 <div className="mt-3 space-y-2 text-xs text-left">  
 {currentWord.root&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">字根字源：</span><span className="text-gray-300">{currentWord.root}</span></div>}  
-{currentWord.mem&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">{isAiPhraseCard(currentWord)?'意思怎麼來的：':'記憶聯想：'}</span><span className="text-gray-300">{currentWord.mem}</span></div>}  
+{currentWord.mem&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">{isAiPhraseCard(currentWord)?'片語說明：':'記憶聯想：'}</span><span className="text-gray-300">{currentWord.mem}</span></div>}  
 </div>
 {mainMode==='bank'&&!isAiPhraseCard(currentWord)&&<button type="button" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="mt-3 w-full rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2.5 text-xs font-semibold text-violet-200 hover:bg-violet-500/20 disabled:opacity-40">{aiBusy?'AI 正在處理……':'↻ 重新生成這張單字卡'}</button>}
 </div>
