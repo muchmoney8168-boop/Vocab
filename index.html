@@ -1120,7 +1120,7 @@ const deleteCustomBook=(bookId)=>{
   if(!window.confirm('確定刪除書本「'+book.title+'」及其中 '+(book.words||[]).length+' 張卡片？此操作無法復原。'))return;
   const next=books.filter(item=>item.id!==bookId);saveBooks(next);setBooks(next);
   const records=loadLearningRecords();Object.keys(records).forEach(key=>{if(key.startsWith(bookId+'::'))delete records[key];});saveLearningRecords(records);
-  if(activeBookId===bookId){setActiveBookId(BUILTIN_BOOK_ID);setWords(DEFAULT_WORDS);setSelectedBankGroup('ALL');setCurrentIndex(0);setIsFlipped(false);setMainMode('books');}
+  if(activeBookId===bookId){setActiveBookId(BUILTIN_BOOK_ID);setWords(DEFAULT_WORDS);setSelectedBankGroup('ALL');setCurrentIndex(0);setIsFlipped(false);setMainMode('shelf');}
   if(aiTargetBookId===bookId){setAiTargetBookId('ai_vocab_book');setAiTargetGroup('Group 1');}
   if(bookManagerId===bookId)setBookManagerId(null);setNotice('書本及其卡片、學習紀錄已刪除。');
 };
