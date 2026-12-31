@@ -75,11 +75,13 @@ const loadAnkiCounter=()=>Math.max(0,Number(localStorage.getItem(ANKI_COUNTER_KE
 const localDayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const loadDailyActivity=()=>{try{return JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};}catch{return {};}};
 const BOOKS_STORAGE_KEY="vocab_bookshelf_v1";
+const BOOKS_UPDATED_KEY="vocab_bookshelf_updated_v1";
+const DELETED_BOOKS_KEY="vocab_deleted_books_v1";
 const BUILTIN_BOOK_ID="core4500";
 const BUILTIN_BOOK={id:BUILTIN_BOOK_ID,title:"核心 4500 單字",subtitle:"",icon:"A–Z",color:"from-indigo-600 to-blue-800",builtin:true,createdAt:0};
 const ALLPLUS_BOOK={id:"allplus",title:"All+ 雜誌",subtitle:"",icon:"ALL+",color:"from-amber-500 to-orange-700",builtin:true,managed:true,words:[],createdAt:0};
-const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id):[];return [BUILTIN_BOOK,ALLPLUS_BOOK,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
-const saveBooks=books=>{try{localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(books.filter(b=>b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id)));}catch(e){console.error("儲存書櫃失敗",e);}};
+const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const deleted=new Set(JSON.parse(localStorage.getItem(DELETED_BOOKS_KEY)||"[]"));const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id&&!deleted.has(b.id)):[];return [BUILTIN_BOOK,ALLPLUS_BOOK,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
+const saveBooks=books=>{try{const deleted=new Set(JSON.parse(localStorage.getItem(DELETED_BOOKS_KEY)||"[]"));const saved=books.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id&&!deleted.has(b.id));localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(saved));localStorage.setItem(BOOKS_UPDATED_KEY,String(Date.now()));}catch(e){console.error("儲存書櫃失敗",e);}};
 const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,specialStar:false,specialStarUpdatedAt:null,lastReviewedAt:null,};
 const MASTERY_BASE_SCORE={red:10,yellow:35,green:62,blue:88};
 const clampScore=value=>Math.max(0,Math.min(100,Math.round(value)));
@@ -108,9 +110,27 @@ const DAILY_PHRASES_KEY = 'vocab_ai_daily_phrases_v1';
 const DAILY_ROOT_KEY = 'vocab_ai_daily_root_v1';
 const DAILY_SEEN_TERMS_KEY = 'vocab_ai_seen_terms_v1';
 const DAILY_WRITING_KEY = 'vocab_ai_daily_writing_v1';
+const normalizeDailyTerm=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const loadDailySeenTerms=()=>{
+  const read=(key,fallback)=>{try{const value=JSON.parse(localStorage.getItem(key)||'null');return value??fallback;}catch{return fallback;}};
+  const saved=read(DAILY_SEEN_TERMS_KEY,[]);
+  const phrases=read(DAILY_PHRASES_KEY,null);
+  const root=read(DAILY_ROOT_KEY,null);
+  return [...new Set([
+    ...(Array.isArray(saved)?saved:[]),
+    ...(Array.isArray(phrases?.items)?phrases.items.map(item=>item?.phrase):[]),
+    ...(Array.isArray(root?.words)?root.words.map(item=>item?.en):[]),
+    root?.root||''
+  ].map(normalizeDailyTerm).filter(Boolean))];
+};
+const addDailySeenTerms=terms=>{
+  const merged=[...new Set([...loadDailySeenTerms(),...(Array.isArray(terms)?terms:[])].map(normalizeDailyTerm).filter(Boolean))];
+  try{localStorage.setItem(DAILY_SEEN_TERMS_KEY,JSON.stringify(merged));}catch(error){console.error('儲存每日已學詞彙失敗：',error);}
+  return merged;
+};
 const WORD_CONTENT_OVERRIDES_KEY = 'vocab_word_content_overrides_v1';
 const CLOUD_STORAGE_KEYS = [
-  LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
+  LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, BOOKS_UPDATED_KEY, DELETED_BOOKS_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
   'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
   DAILY_PHRASES_KEY, DAILY_ROOT_KEY, DAILY_WRITING_KEY, DAILY_SEEN_TERMS_KEY, WORD_CONTENT_OVERRIDES_KEY, 'vocab_ai_token_total_v1'
 ];
@@ -154,17 +174,45 @@ const mergeCloudData = (localData, cloudData) => {
   }
   const localBooks = parseCloudValue(localData[BOOKS_STORAGE_KEY], []);
   const cloudBooks = parseCloudValue(cloudData[BOOKS_STORAGE_KEY], []);
-  const bookMap = new Map();
-  [...(Array.isArray(cloudBooks) ? cloudBooks : []), ...(Array.isArray(localBooks) ? localBooks : [])].forEach(book => {
-    if (!book?.id || book.id === BUILTIN_BOOK_ID || book.id === ALLPLUS_BOOK.id) return;
-    const old = bookMap.get(book.id);
-    if (!old) { bookMap.set(book.id, book); return; }
+  const localBookUpdated = Number(localData[BOOKS_UPDATED_KEY]) || 0;
+  const cloudBookUpdated = Number(cloudData[BOOKS_UPDATED_KEY]) || 0;
+  const localBooksPreferred = localBookUpdated >= cloudBookUpdated;
+  const preferredBooks = localBooksPreferred
+    ? (Array.isArray(localBooks) ? localBooks : [])
+    : (Array.isArray(cloudBooks) ? cloudBooks : []);
+  const secondaryBooks = localBooksPreferred
+    ? (Array.isArray(cloudBooks) ? cloudBooks : [])
+    : (Array.isArray(localBooks) ? localBooks : []);
+  const deletedBookIds = new Set([
+    ...(Array.isArray(parseCloudValue(localData[DELETED_BOOKS_KEY], [])) ? parseCloudValue(localData[DELETED_BOOKS_KEY], []) : []),
+    ...(Array.isArray(parseCloudValue(cloudData[DELETED_BOOKS_KEY], [])) ? parseCloudValue(cloudData[DELETED_BOOKS_KEY], []) : [])
+  ]);
+  const secondaryBookMap = new Map(secondaryBooks.filter(book=>book?.id).map(book=>[book.id,book]));
+  const mergedBooks = [];
+  const mergedBookIds = new Set();
+  const mergeBookPair = (older,newer) => {
     const words = new Map();
-    [...(Array.isArray(old.words) ? old.words : []), ...(Array.isArray(book.words) ? book.words : [])].forEach(word => {
-      const id = String(word?.id ?? word?.en ?? '');
-      if (id) words.set(id, word);
+    [...(Array.isArray(older?.words)?older.words:[]),...(Array.isArray(newer?.words)?newer.words:[])].forEach(word=>{
+      const id=String(word?.id??word?.en??'');
+      if(id)words.set(id,word);
     });
-    bookMap.set(book.id, { ...old, ...book, groups: [...new Set([...(old.groups||[]),...(book.groups||[])])], words: [...words.values()] });
+    return {
+      ...older,
+      ...newer,
+      groups:Array.isArray(newer?.groups)?newer.groups:(Array.isArray(older?.groups)?older.groups:[]),
+      words:[...words.values()]
+    };
+  };
+  preferredBooks.forEach(book=>{
+    if(!book?.id||book.id===BUILTIN_BOOK_ID||book.id===ALLPLUS_BOOK.id||deletedBookIds.has(book.id))return;
+    const secondary=secondaryBookMap.get(book.id);
+    mergedBooks.push(secondary?mergeBookPair(secondary,book):book);
+    mergedBookIds.add(book.id);
+  });
+  secondaryBooks.forEach(book=>{
+    if(!book?.id||book.id===BUILTIN_BOOK_ID||book.id===ALLPLUS_BOOK.id||deletedBookIds.has(book.id)||mergedBookIds.has(book.id))return;
+    mergedBooks.push(book);
+    mergedBookIds.add(book.id);
   });
   const localActivity = parseCloudValue(localData[DAILY_ACTIVITY_KEY], {});
   const cloudActivity = parseCloudValue(cloudData[DAILY_ACTIVITY_KEY], {});
@@ -189,6 +237,15 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
   const localWriting = parseCloudValue(localData[DAILY_WRITING_KEY], null);
   const cloudWriting = parseCloudValue(cloudData[DAILY_WRITING_KEY], null);
   const writing = chooseDailyRecord(localWriting, cloudWriting);
+  const localSeenTerms=parseCloudValue(localData[DAILY_SEEN_TERMS_KEY],[]);
+  const cloudSeenTerms=parseCloudValue(cloudData[DAILY_SEEN_TERMS_KEY],[]);
+  const seenTerms=[...new Set([
+    ...(Array.isArray(localSeenTerms)?localSeenTerms:[]),
+    ...(Array.isArray(cloudSeenTerms)?cloudSeenTerms:[]),
+    ...(Array.isArray(phrases?.items)?phrases.items.map(item=>item?.phrase):[]),
+    ...(Array.isArray(root?.words)?root.words.map(item=>item?.en):[]),
+    root?.root||''
+  ].map(normalizeDailyTerm).filter(Boolean))];
   const localAnkiDaily=parseCloudValue(localData[ANKI_DAILY_KEY],{});
   const cloudAnkiDaily=parseCloudValue(cloudData[ANKI_DAILY_KEY],{});
   const mergedAnkiDaily={...(cloudAnkiDaily||{})};
@@ -212,7 +269,9 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
   return {
     [LEARNING_STORAGE_KEY]: JSON.stringify(mergedRecords),
     [DAILY_ACTIVITY_KEY]: JSON.stringify(activity),
-    [BOOKS_STORAGE_KEY]: JSON.stringify([...bookMap.values()]),
+    [BOOKS_STORAGE_KEY]: JSON.stringify(mergedBooks),
+    [BOOKS_UPDATED_KEY]: String(Math.max(localBookUpdated,cloudBookUpdated)),
+    [DELETED_BOOKS_KEY]: JSON.stringify([...deletedBookIds]),
     [ANKI_DAILY_KEY]: JSON.stringify(mergedAnkiDaily),
     [ANKI_SETTINGS_KEY]: JSON.stringify(selectedAnkiSettings||ANKI_DEFAULT_SETTINGS),
     [ANKI_COUNTER_KEY]: String(mergedAnkiCounter),
@@ -221,6 +280,7 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
     [DAILY_PHRASES_KEY]: phrases ? JSON.stringify(phrases) : null,
     [DAILY_ROOT_KEY]: root ? JSON.stringify(root) : null,
     [DAILY_WRITING_KEY]: writing ? JSON.stringify(writing) : null,
+    [DAILY_SEEN_TERMS_KEY]: JSON.stringify(seenTerms),
     [WORD_CONTENT_OVERRIDES_KEY]: JSON.stringify(mergedWordOverrides),
     'vocab_ai_token_total_v1': String(Math.max(localTokens, cloudTokens))
   };
