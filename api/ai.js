@@ -94,7 +94,7 @@ function buildRequest(action, body) {
   } else if (action === "daily-phrases") {
     const level = String(body.level || "高中程度").slice(0, 80);
     const mode = body.mode === "curated" ? "curated" : "family";
-    const seenItems = Array.isArray(body.seenItems) ? [...new Set(body.seenItems.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))].slice(-5000) : [];
+    const seenItems = Array.isArray(body.seenItems) ? [...new Set(body.seenItems.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))].slice(-12000) : [];
     const exclusionText = seenItems.length ? "\\n\\n以下英文片語／單字曾在先前每日內容出現，這次絕對不可再次列出或以大小寫、連字號、空格變化規避： " + seenItems.join(", ") + "。請選擇完全不同、仍符合程度的項目。" : "";
     if (mode === "family") {
       systemInstruction =
@@ -112,7 +112,7 @@ function buildRequest(action, body) {
     maxOutputTokens = mode === "family" ? 8192 : 3000;
   } else if (action === "daily-root") {
     const level = String(body.level || "高中程度").slice(0, 80);
-    const seenItems = Array.isArray(body.seenItems) ? [...new Set(body.seenItems.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))].slice(-5000) : [];
+    const seenItems = Array.isArray(body.seenItems) ? [...new Set(body.seenItems.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))].slice(-12000) : [];
     const exclusionText = seenItems.length ? "\\n\\n以下詞根與衍生單字已在過去每日字根內容出現，這次不可再次選用或以詞形變化、大小寫變化重複： " + seenItems.join(", ") + "。請改選從未出現過的詞素與相關單字。" : "";
     systemInstruction =
       "你是重視語源正確性、擅長把複雜詞拆到可理解層次的英語構詞教師。請挑選一個適合高中學測、英文雜誌與學術閱讀的真實詞根、字首或字尾，並盡可能完整列出所有你能可靠確認、真正含有該詞素且達高中學測中高階、雜誌常見程度或具有明確形態學學習價值的實際單字。不得設定 4 至 7 個或其他固定數量上限；以完整整理為優先，但不可納入國中常見基礎詞、僅拼字相似的字或不可靠的詞源猜測。排除國中常見基礎詞彙；不得只憑拼字相似湊字。若存在歷史音變、字形變體或經由中間語言轉變，請說明。每個單字都要有完整而細緻的構詞分析：盡可能標出有意義的 prefix、root/base、derivational suffix，逐一解釋可確認的來源、原始義、現代功能，以及有意義的詞素如何共同形成整體詞義；只負責詞性的字尾要明確標示其語法功能，不可假稱它提供了詞義。注意區分現代可辨識構詞與歷史語源；無法可靠拆解的部分直接註明，不可杜撰。每個單字都必須提供自然英文例句及繁體中文翻譯。memory 逐字獨立判斷：若詞根原義確實能幫助推導該單字的現代意思，就用它設計具體、好想像的畫面，清楚說明語意如何連結；不可只寫「某字根＋某形容詞字尾」這種拆字公式。若詞素雖真實存在但不足以推導該字意思，就改用貼合英文發音的諧音，編成具體情境並標示為諧音助記。不要因為本組主題是字根，就強迫每個字都使用字根記憶法。輸出前逐字核對：每個 memory 都必須真的有助於記住該字，不得只是重複 note。輸出繁體中文 JSON：{root:詞素本身,rootMeaning:核心意思,origin:來源語言或字源說明,explanation:詞根整體教學與語意發展,words:[{en:英文單字原形,pos:詞性,zh:繁體中文意思,example:英文例句<br>繁體中文翻譯,note:細緻構詞拆解（各詞素義、來源、功能及組合推理）,memory:能推導詞義時採字根聯想，否則明確標示為諧音助記}]}。各欄位皆須存在；不得猜測字源或使用空泛的拆解。" ;
