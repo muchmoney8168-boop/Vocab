@@ -121,7 +121,7 @@ function buildRequest(action, body) {
       "再提供 2 至 3 個值得遷移到其他學測作文題目的句型，pattern 寫成可替換內容的結構，function 說明適用情境與表達效果，example 給自然例句。最後補充一則 usageNote，提醒常見誤用或如何依題意調整。\\n" +
       "輸出繁體中文 JSON，所有欄位都必須存在：{theme:主題標籤,sentence:完整英文句子,translation:繁體中文翻譯,context:適用情境,keyParts:[{part:原句連續片段,role:句法或表達功能,explanation:中文解說}],vocabulary:[{original:原句較普通或可深化的詞語,type:precision或enrichment,options:[{word:替換或延伸表達,meaning:繁體中文意思,nuance:語意語氣及使用差異,example:自然英文例句}]}],sentencePatterns:[{pattern:可遷移句型,function:功能與適用情境,example:自然英文例句}],usageNote:寫作提醒}。請確保英文例句文法正確、搭配自然，且所有替換都符合 original 所在語境。";
     parts.push({ text: "請生成今日一則學測英文作文句型教學。程度：" + level + "。依照規格提供一個完整英文句子、拆解、兩種不同取向的詞彙建議及可遷移句型。" });
-    maxOutputTokens = 3000;
+    maxOutputTokens = 4096;
   } else if (action === "translation-discussion") {
     const question = String(body.question || "").slice(0, 1200);
     const direction = body.direction === "en-zh" ? "en-zh" : "zh-en";
