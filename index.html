@@ -1178,6 +1178,8 @@ const renameCustomBook=(bookId)=>{
 const deleteCustomBook=(bookId)=>{
   const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
   if(!window.confirm('確定刪除書本「'+book.title+'」及其中 '+(book.words||[]).length+' 張卡片？此操作無法復原。'))return;
+  const deleted=[...new Set([...(JSON.parse(localStorage.getItem(DELETED_BOOKS_KEY)||'[]')),bookId])];
+  localStorage.setItem(DELETED_BOOKS_KEY,JSON.stringify(deleted));
   const next=books.filter(item=>item.id!==bookId);saveBooks(next);setBooks(next);
   const records=loadLearningRecords();Object.keys(records).forEach(key=>{if(key.startsWith(bookId+'::'))delete records[key];});saveLearningRecords(records);
   if(activeBookId===bookId){setActiveBookId(BUILTIN_BOOK_ID);setWords(DEFAULT_WORDS);setSelectedBankGroup('ALL');setCurrentIndex(0);setIsFlipped(false);setMainMode('shelf');}
@@ -1191,7 +1193,7 @@ const moveCustomBook=(bookId,direction)=>{
 const renameGroupInBook=(bookId,oldName)=>{
   const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
   const value=window.prompt('重新命名組別',oldName);if(value===null)return;const clean=value.trim();if(!clean||clean===oldName)return;
-  const names=book.groups||[];if(names.includes(clean)){setNotice('這個組別名稱已存在。');return;}
+  const names=[...new Set([...(book.groups||[]),...(book.words||[]).map(word=>word.group||'Group 1')])];if(names.includes(clean)){setNotice('這個組別名稱已存在。');return;}
   const nextGroups=names.map(name=>name===oldName?clean:name);const nextWords=(book.words||[]).map(word=>(word.group||'Group 1')===oldName?{...word,group:clean}:word);
   const next=books.map(item=>item.id===bookId?{...item,groups:nextGroups,words:nextWords}:item);saveBooks(next);setBooks(next);
   if(bookId===activeBookId){setWords(nextWords);if(selectedBankGroup===oldName)setSelectedBankGroup(clean);setSelectedReviewGroups(previous=>previous.map(name=>name===oldName?clean:name));}
@@ -1199,16 +1201,16 @@ const renameGroupInBook=(bookId,oldName)=>{
 };
 const deleteGroupFromBook=(bookId,groupName)=>{
   const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
-  const fallback=(book.groups||[]).find(name=>name!==groupName)||'Group 1';const count=(book.words||[]).filter(word=>(word.group||'Group 1')===groupName).length;
+  const allGroups=[...new Set([...(book.groups||[]),...(book.words||[]).map(word=>word.group||'Group 1')])];const fallback=allGroups.find(name=>name!==groupName)||'Group 1';const count=(book.words||[]).filter(word=>(word.group||'Group 1')===groupName).length;
   if(!window.confirm('確定刪除組別「'+groupName+'」？其中 '+count+' 張卡片會移至「'+fallback+'」，不會刪除卡片。'))return;
-  const nextGroups=(book.groups||[]).filter(name=>name!==groupName);if(!nextGroups.length)nextGroups.push(fallback);
+  const nextGroups=allGroups.filter(name=>name!==groupName);if(!nextGroups.length)nextGroups.push(fallback);
   const nextWords=(book.words||[]).map(word=>(word.group||'Group 1')===groupName?{...word,group:fallback}:word);
   const next=books.map(item=>item.id===bookId?{...item,groups:nextGroups,words:nextWords}:item);saveBooks(next);setBooks(next);
   if(bookId===activeBookId){setWords(nextWords);if(selectedBankGroup===groupName)setSelectedBankGroup(fallback);setSelectedReviewGroups(previous=>previous.filter(name=>name!==groupName));setCurrentIndex(0);setIsFlipped(false);}
   if(aiTargetBookId===bookId&&aiTargetGroup===groupName)setAiTargetGroup(fallback);setNotice('組別已刪除，原卡片已移至「'+fallback+'」。');
 };
 const moveGroupInBook=(bookId,groupName,direction)=>{
-  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;const groups=[...(book.groups||[])];const i=groups.indexOf(groupName),j=i+direction;if(i<0||j<0||j>=groups.length)return;
+  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;const groups=[...new Set([...(book.groups||[]),...(book.words||[]).map(word=>word.group||'Group 1')])];const i=groups.indexOf(groupName),j=i+direction;if(i<0||j<0||j>=groups.length)return;
   [groups[i],groups[j]]=[groups[j],groups[i]];const next=books.map(item=>item.id===bookId?{...item,groups}:item);saveBooks(next);setBooks(next);
 };
 const addGroupToBook=(bookId,name)=>{
@@ -1553,19 +1555,24 @@ const generateAiDailyPhrases=async()=>{
   if(aiDailyPhrases?.locked){setAiMessage('這份片語內容已鎖定，請先解除鎖定再重新產生。');return;}
   setAiBusy(true);setAiMessage('正在整理中高階片語……');
   try{
-    const seenTerms=[...new Set([...( (()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})() ),...(aiDailyPhrases?.items||[]).map(item=>String(item.phrase||'').toLowerCase())])];
-    const result=await callGeminiApi({action:'daily-phrases',mode:aiPhraseMode,level:'高中學測至英文雜誌程度；優先完整列出同詞族中所有真實且值得辨析的相關片語，不設定固定數量',seenTerms});
+    const seenTerms=loadDailySeenTerms();
+    const seenSet=new Set(seenTerms);
+    const result=await callGeminiApi({action:'daily-phrases',mode:aiPhraseMode,level:'高中學測至英文雜誌程度；同詞族模式必須盡可能完整列出所有真實、常見且有辨析價值的片語，不設定固定數量',seenTerms});
     const stamp=Date.now();
+    const batchSeen=new Set();
     const items=(Array.isArray(result.items)?result.items:[]).map((item,index)=>({
       id:'daily_phrase_'+stamp+'_'+index,
       phrase:String(item.phrase||'').trim(),meaning:String(item.meaning||'').trim(),explanation:String(item.explanation||item.literalExplanation||'').trim(),example:String(item.example||'').trim(),
       group:String(item.group||result.group||'').trim(),coreWord:String(item.coreWord||result.coreWord||'').trim(),
       similarTo:String(item.similarTo||'').trim(),difference:String(item.difference||'').trim(),examPoint:String(item.examPoint||'').trim(),context:String(item.context||'').trim(),
       collocations:Array.isArray(item.collocations)?item.collocations.map(value=>String(value||'').trim()).filter(Boolean):[]
-    })).filter(item=>item.phrase&&!seenTerms.includes(item.phrase.toLowerCase()));
+    })).filter(item=>{
+      const key=normalizeDailyTerm(item.phrase);
+      if(!key||seenSet.has(key)||batchSeen.has(key))return false;
+      batchSeen.add(key);return true;
+    });
     if(!items.length)throw new Error('沒有找到未出現過的片語；請重新產生。');
-    const updatedSeen=[...new Set([...seenTerms,...items.map(item=>item.phrase.toLowerCase())])];
-    localStorage.setItem(DAILY_SEEN_TERMS_KEY,JSON.stringify(updatedSeen));
+    addDailySeenTerms(items.map(item=>item.phrase));
     const daily={date:localDayKey(),mode:aiPhraseMode,coreWord:String(result.coreWord||'').trim(),group:String(result.group||'').trim(),items,selectedIds:items.map(item=>item.id),locked:false,updatedAt:Date.now()};
     setAiDailyPhrases(daily);setAiPhraseMode(aiPhraseMode);setAiPhraseSelectedIds(daily.selectedIds);
     localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(daily));
@@ -1577,16 +1584,21 @@ const generateAiDailyRoot=async()=>{
   if(aiDailyRoot?.locked){setAiMessage('這份字根內容已鎖定，請先解除鎖定再重新產生。');return;}
   setAiBusy(true);setAiMessage('正在尋找中高階字根與衍生詞……');
   try{
-    const seenTerms=[...new Set([...( (()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})() ),...(aiDailyRoot?.words||[]).map(item=>String(item.en||'').toLowerCase())])];
-    const result=await callGeminiApi({action:'daily-root',level:'高中學測至英文雜誌程度；盡可能完整列出該詞素所有值得學習的中高階衍生字，不設定固定數量',seenTerms});
+    const seenTerms=loadDailySeenTerms();
+    const seenSet=new Set(seenTerms);
+    const result=await callGeminiApi({action:'daily-root',level:'高中學測至英文雜誌程度；盡可能完整列出該詞素所有有價值的中高階衍生字，不設定固定數量',seenTerms});
     const stamp=Date.now();
+    const batchSeen=new Set();
     const root={date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),locked:false,updatedAt:Date.now(),
       words:(Array.isArray(result.words)?result.words:[]).map((item,index)=>({
         id:'daily_root_'+stamp+'_'+index,en:String(item.en||'').trim(),pos:String(item.pos||'').trim(),zh:String(item.zh||'').trim(),example:String(item.example||'').trim(),note:String(item.note||'').trim(),memory:String(item.memory||item.mem||'').trim()
-      })).filter(item=>item.en&&!isBasicRootWord(item.en)&&!seenTerms.includes(item.en.toLowerCase()))};
+      })).filter(item=>{
+        const key=normalizeDailyTerm(item.en);
+        if(!key||isBasicRootWord(item.en)||seenSet.has(key)||batchSeen.has(key))return false;
+        batchSeen.add(key);return true;
+      })};
     if(!root.root||!root.words.length)throw new Error('沒有找到未出現過的合適衍生字；請重新產生。');
-    const updatedSeen=[...new Set([...seenTerms,...root.words.map(item=>item.en.toLowerCase())])];
-    localStorage.setItem(DAILY_SEEN_TERMS_KEY,JSON.stringify(updatedSeen));
+    addDailySeenTerms([...root.words.map(item=>item.en),root.root]);
     root.selectedIds=root.words.map(item=>item.id);
     setAiDailyRoot(root);setAiRootSelectedIds(root.selectedIds);
     localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(root));
