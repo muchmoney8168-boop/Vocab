@@ -28,14 +28,10 @@ const { spawn } = require("node:child_process");
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage();
     const pageErrors = [];
+    const consoleErrors = [];
     page.on("pageerror", error => pageErrors.push(error.stack || error.message));
     page.on("console", message => {
-      if (message.type() === "error") {
-        const text = message.text();
-        if (/Babel|SyntaxError|ReferenceError|TypeError|is not defined|Cannot access/i.test(text)) {
-          pageErrors.push("console: " + text);
-        }
-      }
+      if (message.type() === "error") consoleErrors.push(message.text());
     });
 
     const response = await page.goto("http://127.0.0.1:4173/", {
@@ -46,10 +42,17 @@ const { spawn } = require("node:child_process");
       throw new Error("App returned an invalid HTTP response: " + (response && response.status()));
     }
 
-    await page.waitForFunction(() => {
-      const root = document.getElementById("root");
-      return !!root && root.children.length > 0;
-    }, { timeout: 45000 });
+    try {
+      await page.waitForFunction(() => {
+        const root = document.getElementById("root");
+        return !!root && root.children.length > 0;
+      }, { timeout: 45000 });
+    } catch (error) {
+      process.stdout.write("Page errors:\\n" + pageErrors.join("\\n---\\n") + "\\n");
+      process.stdout.write("Console errors:\\n" + consoleErrors.join("\\n---\\n") + "\\n");
+      await page.screenshot({ path: "/tmp/vocab-smoke-failure.png", fullPage: true }).catch(() => {});
+      throw error;
+    }
 
     await page.waitForTimeout(3000);
     const summary = await page.locator("#root").innerText().catch(() => "");
