@@ -76,11 +76,13 @@ const localDayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.
 const loadDailyActivity=()=>{try{return JSON.parse(localStorage.getItem(DAILY_ACTIVITY_KEY)||'{}')||{};}catch{return {};}};
 const BOOKS_STORAGE_KEY="vocab_bookshelf_v1";
 const BOOKS_UPDATED_KEY="vocab_bookshelf_updated_v1";
+const BOOK_METADATA_KEY="vocab_book_metadata_v1";
 const DELETED_BOOKS_KEY="vocab_deleted_books_v1";
 const BUILTIN_BOOK_ID="core4500";
 const BUILTIN_BOOK={id:BUILTIN_BOOK_ID,title:"核心 4500 單字",subtitle:"",icon:"A–Z",color:"from-indigo-600 to-blue-800",builtin:true,createdAt:0};
 const ALLPLUS_BOOK={id:"allplus",title:"All+ 雜誌",subtitle:"",icon:"ALL+",color:"from-amber-500 to-orange-700",builtin:true,managed:true,words:[],createdAt:0};
-const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const deleted=new Set(JSON.parse(localStorage.getItem(DELETED_BOOKS_KEY)||"[]"));const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id&&!deleted.has(b.id)):[];return [BUILTIN_BOOK,ALLPLUS_BOOK,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
+const loadBookMetadata=()=>{try{const value=JSON.parse(localStorage.getItem(BOOK_METADATA_KEY)||"{}");return value&&typeof value==="object"?value:{};}catch{return {};}};
+const loadBooks=()=>{try{const raw=JSON.parse(localStorage.getItem(BOOKS_STORAGE_KEY)||"[]");const deleted=new Set(JSON.parse(localStorage.getItem(DELETED_BOOKS_KEY)||"[]"));const metadata=loadBookMetadata();const builtins=[{...BUILTIN_BOOK,title:String(metadata[BUILTIN_BOOK_ID]?.title||BUILTIN_BOOK.title)},{...ALLPLUS_BOOK,title:String(metadata[ALLPLUS_BOOK.id]?.title||ALLPLUS_BOOK.title)}].filter(book=>!deleted.has(book.id));const saved=Array.isArray(raw)?raw.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id&&!deleted.has(b.id)):[];return [...builtins,...saved];}catch(e){return [BUILTIN_BOOK,ALLPLUS_BOOK];}};
 const saveBooks=books=>{try{const deleted=new Set(JSON.parse(localStorage.getItem(DELETED_BOOKS_KEY)||"[]"));const saved=books.filter(b=>b&&b.id!==BUILTIN_BOOK_ID&&b.id!==ALLPLUS_BOOK.id&&!deleted.has(b.id));localStorage.setItem(BOOKS_STORAGE_KEY,JSON.stringify(saved));localStorage.setItem(BOOKS_UPDATED_KEY,String(Date.now()));}catch(e){console.error("儲存書櫃失敗",e);}};
 const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,specialStar:false,specialStarUpdatedAt:null,lastReviewedAt:null,};
 const MASTERY_BASE_SCORE={red:10,yellow:35,green:62,blue:88};
@@ -110,28 +112,41 @@ const DAILY_PHRASES_KEY = 'vocab_ai_daily_phrases_v1';
 const DAILY_ROOT_KEY = 'vocab_ai_daily_root_v1';
 const DAILY_SEEN_TERMS_KEY = 'vocab_ai_seen_terms_v1';
 const DAILY_WRITING_KEY = 'vocab_ai_daily_writing_v1';
+const DAILY_HISTORY_VERSION_KEY = 'vocab_ai_daily_history_version_v1';
+const DAILY_HISTORY_VERSION = '2026-12-31-bring-account-reset-v1';
 const normalizeDailyTerm=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const resetDailyHistoryForNewVersion=()=>{
+  try{
+    if(localStorage.getItem(DAILY_HISTORY_VERSION_KEY)===DAILY_HISTORY_VERSION)return;
+    [DAILY_PHRASES_KEY,DAILY_ROOT_KEY,DAILY_SEEN_TERMS_KEY].forEach(key=>localStorage.removeItem(key));
+    localStorage.setItem(DAILY_HISTORY_VERSION_KEY,DAILY_HISTORY_VERSION);
+  }catch(error){console.error('重置每日字根／片語記憶失敗：',error);}
+};
+resetDailyHistoryForNewVersion();
 const loadDailySeenTerms=()=>{
   const read=(key,fallback)=>{try{const value=JSON.parse(localStorage.getItem(key)||'null');return value??fallback;}catch{return fallback;}};
-  const saved=read(DAILY_SEEN_TERMS_KEY,[]);
+  const saved=read(DAILY_SEEN_TERMS_KEY,null);
   const phrases=read(DAILY_PHRASES_KEY,null);
   const root=read(DAILY_ROOT_KEY,null);
+  const savedItems=saved&&saved.version===DAILY_HISTORY_VERSION&&Array.isArray(saved.items)?saved.items:[];
+  const currentPhrases=phrases?.historyVersion===DAILY_HISTORY_VERSION?phrases:null;
+  const currentRoot=root?.historyVersion===DAILY_HISTORY_VERSION?root:null;
   return [...new Set([
-    ...(Array.isArray(saved)?saved:[]),
-    ...(Array.isArray(phrases?.items)?phrases.items.map(item=>item?.phrase):[]),
-    ...(Array.isArray(root?.words)?root.words.map(item=>item?.en):[]),
-    root?.root||''
+    ...savedItems,
+    ...(Array.isArray(currentPhrases?.items)?currentPhrases.items.map(item=>item?.phrase):[]),
+    ...(Array.isArray(currentRoot?.words)?currentRoot.words.map(item=>item?.en):[]),
+    currentRoot?.root||''
   ].map(normalizeDailyTerm).filter(Boolean))];
 };
 const addDailySeenTerms=terms=>{
   const merged=[...new Set([...loadDailySeenTerms(),...(Array.isArray(terms)?terms:[])].map(normalizeDailyTerm).filter(Boolean))];
-  try{localStorage.setItem(DAILY_SEEN_TERMS_KEY,JSON.stringify(merged));}catch(error){console.error('儲存每日已學詞彙失敗：',error);}
+  try{localStorage.setItem(DAILY_SEEN_TERMS_KEY,JSON.stringify({version:DAILY_HISTORY_VERSION,items:merged,updatedAt:Date.now()}));}catch(error){console.error('儲存每日已學詞彙失敗：',error);}
   return merged;
 };
 const WORD_CONTENT_OVERRIDES_KEY = 'vocab_word_content_overrides_v1';
 const CLOUD_STORAGE_KEYS = [
-  LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, BOOKS_UPDATED_KEY, DELETED_BOOKS_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
-  'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
+  LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, BOOKS_UPDATED_KEY, BOOK_METADATA_KEY, DELETED_BOOKS_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
+  DAILY_HISTORY_VERSION_KEY, 'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
   DAILY_PHRASES_KEY, DAILY_ROOT_KEY, DAILY_WRITING_KEY, DAILY_SEEN_TERMS_KEY, WORD_CONTENT_OVERRIDES_KEY, 'vocab_ai_token_total_v1'
 ];
 let cloudSyncUser = null;
@@ -228,20 +243,26 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
   const localChallenge = parseCloudValue(localData['vocab_ai_daily_translation_v1'], null);
   const cloudChallenge = parseCloudValue(cloudData['vocab_ai_daily_translation_v1'], null);
   const challenge = chooseDailyRecord(localChallenge, cloudChallenge);
-  const localPhrases = parseCloudValue(localData[DAILY_PHRASES_KEY], null);
-  const cloudPhrases = parseCloudValue(cloudData[DAILY_PHRASES_KEY], null);
+  const localPhrasesRaw = parseCloudValue(localData[DAILY_PHRASES_KEY], null);
+  const cloudPhrasesRaw = parseCloudValue(cloudData[DAILY_PHRASES_KEY], null);
+  const localPhrases = localPhrasesRaw?.historyVersion===DAILY_HISTORY_VERSION?localPhrasesRaw:null;
+  const cloudPhrases = cloudPhrasesRaw?.historyVersion===DAILY_HISTORY_VERSION?cloudPhrasesRaw:null;
   const phrases = chooseDailyRecord(localPhrases, cloudPhrases);
-  const localRoot = parseCloudValue(localData[DAILY_ROOT_KEY], null);
-  const cloudRoot = parseCloudValue(cloudData[DAILY_ROOT_KEY], null);
+  const localRootRaw = parseCloudValue(localData[DAILY_ROOT_KEY], null);
+  const cloudRootRaw = parseCloudValue(cloudData[DAILY_ROOT_KEY], null);
+  const localRoot = localRootRaw?.historyVersion===DAILY_HISTORY_VERSION?localRootRaw:null;
+  const cloudRoot = cloudRootRaw?.historyVersion===DAILY_HISTORY_VERSION?cloudRootRaw:null;
   const root = chooseDailyRecord(localRoot, cloudRoot);
   const localWriting = parseCloudValue(localData[DAILY_WRITING_KEY], null);
   const cloudWriting = parseCloudValue(cloudData[DAILY_WRITING_KEY], null);
   const writing = chooseDailyRecord(localWriting, cloudWriting);
-  const localSeenTerms=parseCloudValue(localData[DAILY_SEEN_TERMS_KEY],[]);
-  const cloudSeenTerms=parseCloudValue(cloudData[DAILY_SEEN_TERMS_KEY],[]);
+  const localSeenRecord=parseCloudValue(localData[DAILY_SEEN_TERMS_KEY],null);
+  const cloudSeenRecord=parseCloudValue(cloudData[DAILY_SEEN_TERMS_KEY],null);
+  const localSeenTerms=localSeenRecord?.version===DAILY_HISTORY_VERSION&&Array.isArray(localSeenRecord.items)?localSeenRecord.items:[];
+  const cloudSeenTerms=cloudSeenRecord?.version===DAILY_HISTORY_VERSION&&Array.isArray(cloudSeenRecord.items)?cloudSeenRecord.items:[];
   const seenTerms=[...new Set([
-    ...(Array.isArray(localSeenTerms)?localSeenTerms:[]),
-    ...(Array.isArray(cloudSeenTerms)?cloudSeenTerms:[]),
+    ...localSeenTerms,
+    ...cloudSeenTerms,
     ...(Array.isArray(phrases?.items)?phrases.items.map(item=>item?.phrase):[]),
     ...(Array.isArray(root?.words)?root.words.map(item=>item?.en):[]),
     root?.root||''
@@ -264,6 +285,13 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
     const localOverride=localWordOverrides?.[key],cloudOverride=cloudWordOverrides?.[key];
     mergedWordOverrides[key]=!localOverride?cloudOverride:!cloudOverride?localOverride:((Number(localOverride.updatedAt)||0)>=(Number(cloudOverride.updatedAt)||0)?localOverride:cloudOverride);
   }
+  const localBookMetadata=parseCloudValue(localData[BOOK_METADATA_KEY],{});
+  const cloudBookMetadata=parseCloudValue(cloudData[BOOK_METADATA_KEY],{});
+  const mergedBookMetadata={};
+  for(const id of new Set([...Object.keys(localBookMetadata||{}),...Object.keys(cloudBookMetadata||{})])){
+    const localEntry=localBookMetadata?.[id],cloudEntry=cloudBookMetadata?.[id];
+    mergedBookMetadata[id]=!localEntry?cloudEntry:!cloudEntry?localEntry:((Number(localEntry.updatedAt)||0)>=(Number(cloudEntry.updatedAt)||0)?localEntry:cloudEntry);
+  }
   const localTokens = Number(localData['vocab_ai_token_total_v1']) || 0;
   const cloudTokens = Number(cloudData['vocab_ai_token_total_v1']) || 0;
   return {
@@ -271,7 +299,9 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
     [DAILY_ACTIVITY_KEY]: JSON.stringify(activity),
     [BOOKS_STORAGE_KEY]: JSON.stringify(mergedBooks),
     [BOOKS_UPDATED_KEY]: String(Math.max(localBookUpdated,cloudBookUpdated)),
+    [BOOK_METADATA_KEY]: JSON.stringify(mergedBookMetadata),
     [DELETED_BOOKS_KEY]: JSON.stringify([...deletedBookIds]),
+    [DAILY_HISTORY_VERSION_KEY]: DAILY_HISTORY_VERSION,
     [ANKI_DAILY_KEY]: JSON.stringify(mergedAnkiDaily),
     [ANKI_SETTINGS_KEY]: JSON.stringify(selectedAnkiSettings||ANKI_DEFAULT_SETTINGS),
     [ANKI_COUNTER_KEY]: String(mergedAnkiCounter),
@@ -280,7 +310,7 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
     [DAILY_PHRASES_KEY]: phrases ? JSON.stringify(phrases) : null,
     [DAILY_ROOT_KEY]: root ? JSON.stringify(root) : null,
     [DAILY_WRITING_KEY]: writing ? JSON.stringify(writing) : null,
-    [DAILY_SEEN_TERMS_KEY]: JSON.stringify(seenTerms),
+    [DAILY_SEEN_TERMS_KEY]: JSON.stringify({version:DAILY_HISTORY_VERSION,items:seenTerms}),
     [WORD_CONTENT_OVERRIDES_KEY]: JSON.stringify(mergedWordOverrides),
     'vocab_ai_token_total_v1': String(Math.max(localTokens, cloudTokens))
   };
@@ -405,8 +435,9 @@ useEffect(() => {
        setAnkiDailyStats(parseCloudValue(merged[ANKI_DAILY_KEY], {}));
        setAnkiSettings({...ANKI_DEFAULT_SETTINGS,...parseCloudValue(merged[ANKI_SETTINGS_KEY], {})});
        setAnkiReviewCounter(Math.max(0,Number(merged[ANKI_COUNTER_KEY])||0));
-      const customBooks = parseCloudValue(merged[BOOKS_STORAGE_KEY], []);
-      setBooks([BUILTIN_BOOK, ALLPLUS_BOOK, ...(Array.isArray(customBooks) ? customBooks : [])]);
+      const availableBooks=loadBooks();
+      setBooks(availableBooks);
+      setActiveBookId(previous=>availableBooks.some(book=>book.id===previous)?previous:(availableBooks[0]?.id||BUILTIN_BOOK_ID));
       setAiTranslationHistory(parseCloudValue(merged['vocab_ai_translation_history_v1'], []));
       const challenge = parseCloudValue(merged['vocab_ai_daily_translation_v1'], null);
 setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
@@ -481,7 +512,7 @@ const[regenerateConfirmTarget,setRegenerateConfirmTarget]=useState(null);
 const[mainMode,setMainMode]=useState('home');
 const[dailyActivity,setDailyActivity]=useState(()=>loadDailyActivity());
 const[books,setBooks]=useState(()=>loadBooks());
-const[activeBookId,setActiveBookId]=useState(BUILTIN_BOOK_ID);
+const[activeBookId,setActiveBookId]=useState(()=>loadBooks()[0]?.id||BUILTIN_BOOK_ID);
 const[bookManagerId,setBookManagerId]=useState(null);
 const[showCreateBookModal,setShowCreateBookModal]=useState(false);
 const[createBookTitle,setCreateBookTitle]=useState('');
@@ -490,7 +521,7 @@ const[aiTargetBookId,setAiTargetBookId]=useState('ai_vocab_book');
 const[aiTargetGroup,setAiTargetGroup]=useState('Group 1');
 const[aiDuplicatePolicy,setAiDuplicatePolicy]=useState('keep');
 const[bankViewMode,setBankViewMode]=useState('card');
-const activeBook=books.find(b=>b.id===activeBookId)||BUILTIN_BOOK;
+const activeBook=books.find(b=>b.id===activeBookId)||books[0]||BUILTIN_BOOK;
 // 自訂書本以 books[].words 作為唯一資料來源；只有內建核心題庫使用遠端載入的 words 狀態。
 const activeBookWordsSource=activeBook.id===BUILTIN_BOOK_ID?words:(Array.isArray(activeBook.words)?activeBook.words:[]);
 const applyWordContentOverrides=(bookId,wordList)=>(Array.isArray(wordList)?wordList:[]).map(word=>{
@@ -1170,21 +1201,45 @@ const createCustomBook=(title)=>{
   setWords([]);setSelectedBankGroup('ALL');setSelectedReviewGroups(['Group 1']);setCurrentIndex(0);setIsFlipped(false);setBankViewMode('card');
   setShowCreateBookModal(false);setCreateBookTitle('');return book;
 };
-const renameCustomBook=(bookId)=>{
-  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
+const renameBook=(bookId)=>{
+  const book=books.find(item=>item.id===bookId);if(!book)return;
   const title=window.prompt('重新命名書本',book.title);if(title===null)return;const clean=title.trim();if(!clean)return;
-  const next=books.map(item=>item.id===bookId?{...item,title:clean}:item);saveBooks(next);setBooks(next);setNotice('書本已重新命名。');
+  const next=books.map(item=>item.id===bookId?{...item,title:clean}:item);
+  if(book.builtin||book.managed){
+    const metadata=loadBookMetadata();
+    const updatedAt=Date.now();
+    const nextMetadata={...metadata,[bookId]:{...(metadata[bookId]||{}),title:clean,updatedAt}};
+    localStorage.setItem(BOOK_METADATA_KEY,JSON.stringify(nextMetadata));
+    localStorage.setItem(BOOKS_UPDATED_KEY,String(updatedAt));
+    setBooks(next);
+  }else{saveBooks(next);setBooks(next);}
+  setNotice('書本已重新命名。');
 };
-const deleteCustomBook=(bookId)=>{
-  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
-  if(!window.confirm('確定刪除書本「'+book.title+'」及其中 '+(book.words||[]).length+' 張卡片？此操作無法復原。'))return;
+const deleteBook=async(bookId)=>{
+  const book=books.find(item=>item.id===bookId);if(!book)return;
+  const cardCount=book.id===BUILTIN_BOOK_ID?4500:(book.words||[]).length;
+  if(!window.confirm('確定刪除書本「'+book.title+'」及其中 '+cardCount+' 張卡片？此操作無法復原。'))return;
   const deleted=[...new Set([...(JSON.parse(localStorage.getItem(DELETED_BOOKS_KEY)||'[]')),bookId])];
   localStorage.setItem(DELETED_BOOKS_KEY,JSON.stringify(deleted));
-  const next=books.filter(item=>item.id!==bookId);saveBooks(next);setBooks(next);
+  localStorage.setItem(BOOKS_UPDATED_KEY,String(Date.now()));
+  const next=books.filter(item=>item.id!==bookId);
+  saveBooks(next);setBooks(next);
   const records=loadLearningRecords();Object.keys(records).forEach(key=>{if(key.startsWith(bookId+'::'))delete records[key];});saveLearningRecords(records);
-  if(activeBookId===bookId){setActiveBookId(BUILTIN_BOOK_ID);setWords(DEFAULT_WORDS);setSelectedBankGroup('ALL');setCurrentIndex(0);setIsFlipped(false);setMainMode('shelf');}
+  const nextOverrides={...wordContentOverrides};
+  Object.keys(nextOverrides).forEach(key=>{if(key.startsWith(bookId+'::'))delete nextOverrides[key];});
+  localStorage.setItem(WORD_CONTENT_OVERRIDES_KEY,JSON.stringify(nextOverrides));setWordContentOverrides(nextOverrides);
+  if(activeBookId===bookId){
+    const fallback=next[0]||null;
+    setCurrentIndex(0);setIsFlipped(false);setMainMode('shelf');
+    if(fallback){
+      setActiveBookId(fallback.id);setSelectedBankGroup(fallback.id===BUILTIN_BOOK_ID?'Group 1':'ALL');
+      if(fallback.id===BUILTIN_BOOK_ID){setSelectedReviewGroups(['Group 1']);setIsLoading(true);try{setWords(await fetchGroupData(1));}catch{setWords(DEFAULT_WORDS);}finally{setIsLoading(false);}}
+      else{setWords(fallback.words||[]);setSelectedReviewGroups([...new Set([...(fallback.groups||[]),...(fallback.words||[]).map(word=>word.group||'Group 1')])]);}
+    }else{setActiveBookId(BUILTIN_BOOK_ID);setWords([]);}
+  }
   if(aiTargetBookId===bookId){setAiTargetBookId('ai_vocab_book');setAiTargetGroup('Group 1');}
-  if(bookManagerId===bookId)setBookManagerId(null);setNotice('書本及其卡片、學習紀錄已刪除。');
+  if(bookManagerId===bookId)setBookManagerId(null);
+  setNotice('書本及其卡片、學習紀錄已刪除。');
 };
 const moveCustomBook=(bookId,direction)=>{
   const list=books.filter(item=>!item.builtin&&!item.managed);const i=list.findIndex(item=>item.id===bookId),j=i+direction;if(i<0||j<0||j>=list.length)return;
@@ -1316,16 +1371,22 @@ const callGeminiApi=async(payload)=>{
   }
   return data.result;
 };
+const requestRegenerateWord=(word,bookId=activeBookId)=>{
+  if(!word?.id||isAiPhraseCard(word))return;
+  const en=String(word.en||word.word||'').trim();
+  if(!en)return;
+  setRegenerateConfirmTarget({bookId,wordId:word.id,en,word:{...word}});
+};
 const requestRegenerateCurrentCard=()=>{
-  if(mainMode!=='bank'||bankViewMode!=='card'||!currentWord?.id||isAiPhraseCard(currentWord))return;
-  setRegenerateConfirmTarget({bookId:currentWordBookId,wordId:currentWord.id,en:String(currentWord.en||currentWord.word||'').trim()});
+  if((mainMode!=='bank'&&mainMode!=='review_active')||!currentWord?.id||isAiPhraseCard(currentWord))return;
+  requestRegenerateWord(currentWord,currentWordBookId);
 };
 const confirmRegenerateCurrentCard=async()=>{
   const target=regenerateConfirmTarget;
   if(!target||aiBusy)return;
   if(target.bookId!==activeBookId){setRegenerateConfirmTarget(null);setNotice('目前書本已切換，請重新選擇要生成的字卡。');return;}
   const book=books.find(item=>item.id===target.bookId);
-  const original=activeBookWords.find(item=>String(item.id)===String(target.wordId));
+  const original=target.word||(target.bookId===BUILTIN_BOOK_ID?words.find(item=>String(item.id)===String(target.wordId)):(book?.words||[]).find(item=>String(item.id)===String(target.wordId)));
   if(!book||!original||!target.en){setRegenerateConfirmTarget(null);setNotice('找不到這張字卡，請重新整理後再試。');return;}
   if(isAiPhraseCard(original)){setRegenerateConfirmTarget(null);setNotice('重新生成單張字卡目前只支援單字卡。');return;}
   setAiBusy(true);
@@ -1354,6 +1415,10 @@ const confirmRegenerateCurrentCard=async()=>{
       const nextBooks=books.map(item=>item.id===target.bookId?{...item,words:nextWords}:item);
       saveBooks(nextBooks);setBooks(nextBooks);
       if(target.bookId===activeBookId)setWords(nextWords);
+    }
+    if(mainMode==='review_active'){
+      setReviewQueue(previous=>previous.map(item=>String(item.id)===String(target.wordId)&&String(item.__bookId||activeBookId)===String(target.bookId)?{...item,...contentPatch}:item));
+      reviewPoolRef.current=reviewPoolRef.current.map(item=>String(item.id)===String(target.wordId)&&String(item.__bookId||activeBookId)===String(target.bookId)?{...item,...contentPatch}:item);
     }
     setRegenerateConfirmTarget(null);
     setIsFlipped(true);
@@ -1601,7 +1666,7 @@ const generateAiDailyPhrases=async()=>{
       ?[...new Set([...seenCoreWords,generatedCoreKey])]
       :previousHistory;
     const daily={
-      date:today,mode:aiPhraseMode,
+      historyVersion:DAILY_HISTORY_VERSION,date:today,mode:aiPhraseMode,
       coreWord:aiPhraseMode==='family'?generatedCoreWord:(aiDailyPhrases?.coreWord||''),
       group:String(result.group||'').trim(),items,selectedIds:items.map(item=>item.id),
       sequenceIndex,seriesHistory:nextSeriesHistory,
@@ -1622,7 +1687,7 @@ const generateAiDailyRoot=async()=>{
     const result=await callGeminiApi({action:'daily-root',level:'高中學測至英文雜誌程度；盡可能完整列出該詞素所有有價值的中高階衍生字，不設定固定數量',seenTerms});
     const stamp=Date.now();
     const batchSeen=new Set();
-    const root={date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),locked:false,updatedAt:Date.now(),
+    const root={historyVersion:DAILY_HISTORY_VERSION,date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),locked:false,updatedAt:Date.now(),
       words:(Array.isArray(result.words)?result.words:[]).map((item,index)=>({
         id:'daily_root_'+stamp+'_'+index,en:String(item.en||'').trim(),pos:String(item.pos||'').trim(),zh:String(item.zh||'').trim(),example:String(item.example||'').trim(),note:String(item.note||'').trim(),memory:String(item.memory||item.mem||'').trim()
       })).filter(item=>{
@@ -1761,7 +1826,7 @@ const renderCardHeader=()=>(
 <button onClick={e=>{e.stopPropagation();toggleStar(currentWord.id,'blue',currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentStarState.blue?'bg-blue-500/20 text-blue-300 border-blue-500/50 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-blue-400'}`} title="藍星星（不太記得部分字義）">★</button>
 <button onClick={e=>{e.stopPropagation();toggleSpecialStar(currentWord.id,currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentSpecialStarred?'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/60 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-fuchsia-300'}`} title="✨ 典藏星：從一般書庫與測驗隱藏，不計入熟練度">✦</button>
 <button onClick={e=>{e.stopPropagation();speakWord(currentWord.en||currentWord.word)}} className="ml-1 px-2.5 py-1 bg-indigo-900/40 hover:bg-indigo-900/70 text-indigo-300 rounded-lg text-xs flex items-center gap-1 border border-indigo-700/50 transition-colors" title="發音 (Pronunciation)">🔊 發音</button>
-{mainMode==='bank'&&bankViewMode==='card'&&!isAiPhraseCard(currentWord)&&<button type="button" aria-label="重新生成這張單字卡" title="重新生成這張單字卡（需要再次確認）" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="w-7 h-7 rounded-lg text-gray-600 hover:text-violet-300 hover:bg-violet-500/10 transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-violet-400 disabled:opacity-30">↻</button>}
+{!isAiPhraseCard(currentWord)&&<button type="button" aria-label="重新生成這張單字卡" title="重新生成這張單字卡（需要再次確認）" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="w-7 h-7 rounded-lg text-gray-600 hover:text-violet-300 hover:bg-violet-500/10 transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-violet-400 disabled:opacity-30">↻</button>}
 </div>  
 </div>  
 );  
@@ -1868,7 +1933,7 @@ return(
       <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${book.color||'from-violet-600 to-blue-800'}`}></div>
       <div className="p-5 flex gap-4 items-center">
         <div className={`relative w-[76px] h-[104px] shrink-0 rounded-r-lg rounded-l-sm bg-gradient-to-br ${book.color||'from-violet-600 to-blue-800'} flex items-center justify-center text-xl font-black tracking-tight text-white shadow-xl border border-white/20`} style={{boxShadow:'inset 6px 0 0 rgba(0,0,0,.18), 0 12px 24px rgba(0,0,0,.28)'}}><span className="absolute left-2 top-0 bottom-0 border-l border-white/15"></span>{book.icon||'📘'}</div>
-        <div className="min-w-0 flex-1"><p className="text-[9px] tracking-[.2em] uppercase text-slate-500 font-bold">VOLUME {String(index+1).padStart(2,'0')}</p><h3 className="font-extrabold text-white text-base leading-snug mt-1">{book.title}</h3><p className="text-xs text-slate-500 mt-2">{book.id===BUILTIN_BOOK_ID?'4,500 個單字':count?`${count} 個單字`:'等待加入單字'}</p><button onClick={async()=>{setActiveBookId(book.id);setBankViewMode('card');setCurrentIndex(0);setIsFlipped(false);setSelectedBankGroup(book.id===BUILTIN_BOOK_ID?'Group 1':'ALL');if(book.id===BUILTIN_BOOK_ID){setSelectedReviewGroups(['Group 1']);setIsLoading(true);try{const data=await fetchGroupData(1);setWords(data);setNotice(null)}catch(e){setWords(DEFAULT_WORDS);setNotice('無法載入內建單字檔。')}finally{setIsLoading(false)}}else{setWords(book.words||[]);setSelectedReviewGroups([...new Set([...(book.groups||[]),...(book.words||[]).map(w=>w.group||'Group 1')])]);setNotice(null)}setMainMode('bank')}} className="mt-3 px-3.5 py-2 rounded-xl bg-white text-slate-950 text-xs font-bold hover:bg-violet-100 transition">開啟書本 ↗</button>{!book.builtin&&!book.managed&&<div className="mt-2 flex flex-wrap gap-1.5"><button onClick={()=>renameCustomBook(book.id)} className="rounded-lg bg-violet-900/60 px-2.5 py-1.5 text-[10px] text-violet-100">重新命名</button><button onClick={()=>moveCustomBook(book.id,-1)} disabled={index<=2} className="rounded-lg bg-gray-800 px-2 py-1.5 text-[10px] disabled:opacity-30">↑</button><button onClick={()=>moveCustomBook(book.id,1)} disabled={index===books.length-1} className="rounded-lg bg-gray-800 px-2 py-1.5 text-[10px] disabled:opacity-30">↓</button><button onClick={()=>deleteCustomBook(book.id)} className="rounded-lg bg-rose-900/50 px-2.5 py-1.5 text-[10px] text-rose-100">刪除書本</button></div>}</div>
+        <div className="min-w-0 flex-1"><p className="text-[9px] tracking-[.2em] uppercase text-slate-500 font-bold">VOLUME {String(index+1).padStart(2,'0')}</p><h3 className="font-extrabold text-white text-base leading-snug mt-1">{book.title}</h3><p className="text-xs text-slate-500 mt-2">{book.id===BUILTIN_BOOK_ID?'4,500 個單字':count?`${count} 個單字`:'等待加入單字'}</p><button onClick={async()=>{setActiveBookId(book.id);setBankViewMode('card');setCurrentIndex(0);setIsFlipped(false);setSelectedBankGroup(book.id===BUILTIN_BOOK_ID?'Group 1':'ALL');if(book.id===BUILTIN_BOOK_ID){setSelectedReviewGroups(['Group 1']);setIsLoading(true);try{const data=await fetchGroupData(1);setWords(data);setNotice(null)}catch(e){setWords(DEFAULT_WORDS);setNotice('無法載入內建單字檔。')}finally{setIsLoading(false)}}else{setWords(book.words||[]);setSelectedReviewGroups([...new Set([...(book.groups||[]),...(book.words||[]).map(w=>w.group||'Group 1')])]);setNotice(null)}setMainMode('bank')}} className="mt-3 px-3.5 py-2 rounded-xl bg-white text-slate-950 text-xs font-bold hover:bg-violet-100 transition">開啟書本 ↗</button><div className="mt-2 flex flex-wrap gap-1.5"><button onClick={()=>renameBook(book.id)} className="rounded-lg bg-violet-900/60 px-2.5 py-1.5 text-[10px] text-violet-100">重新命名</button>{!book.builtin&&!book.managed&&<><button onClick={()=>moveCustomBook(book.id,-1)} disabled={index<=2} className="rounded-lg bg-gray-800 px-2 py-1.5 text-[10px] disabled:opacity-30">↑</button><button onClick={()=>moveCustomBook(book.id,1)} disabled={index===books.length-1} className="rounded-lg bg-gray-800 px-2 py-1.5 text-[10px] disabled:opacity-30">↓</button></>}<button onClick={()=>deleteBook(book.id)} className="rounded-lg bg-rose-900/50 px-2.5 py-1.5 text-[10px] text-rose-100">刪除書本</button></div>}</div>
       </div>
     </article>
   })}
@@ -2388,6 +2453,7 @@ return(
 <span className="min-w-0 flex-1 text-sm font-semibold text-white">{word.en||word.word}</span>
 {isAiPhraseCard(word)&&<span className="shrink-0 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-bold text-violet-300">片語</span>}
 <button type="button" onClick={()=>toggleSpecialStar(word.id,activeBookId)} title={specialStarredCards[learningKey(word.id)]?'取消典藏星':'設為典藏星'} className={`shrink-0 rounded-md border px-2 py-1 text-xs ${specialStarredCards[learningKey(word.id)]?'border-fuchsia-400/50 bg-fuchsia-500/10 text-fuchsia-200':'border-gray-700 bg-gray-900 text-gray-500'}`}>✦</button>
+{!isAiPhraseCard(word)&&<button type="button" aria-label={'重新生成 '+(word.en||word.word)} title="重新生成這張單字卡" disabled={aiBusy} onClick={()=>requestRegenerateWord(word,activeBookId)} className="h-7 w-7 shrink-0 rounded-md border border-violet-900/60 text-violet-300 hover:bg-violet-500/10 disabled:opacity-30">↻</button>}
 <span className="shrink-0 rounded-md bg-white/[.05] px-2 py-1 text-[10px] text-slate-400">{group}</span>
           {editable&&<div className="flex items-center gap-1">
             <button type="button" disabled={groupIndex<=0} onClick={()=>moveCustomWordWithinGroup(word.id,-1)} title="同組上移" className="h-7 w-7 rounded-md border border-gray-700 text-xs text-slate-200 disabled:opacity-25">↑</button>
