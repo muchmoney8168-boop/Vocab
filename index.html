@@ -1493,7 +1493,7 @@ const generateAiDailyPhrases=async()=>{
   if(aiDailyPhrases?.locked){setAiMessage('這份片語內容已鎖定，請先解除鎖定再重新產生。');return;}
   setAiBusy(true);setAiMessage('正在整理中高階片語……');
   try{
-    const seenTerms=(()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})();
+    const seenTerms=[...new Set([...( (()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})() ),...(aiDailyPhrases?.items||[]).map(item=>String(item.phrase||'').toLowerCase())])];
     const result=await callGeminiApi({action:'daily-phrases',mode:aiPhraseMode,level:'高中學測至英文雜誌程度；優先完整列出同詞族中所有真實且值得辨析的相關片語，不設定固定數量',seenTerms});
     const stamp=Date.now();
     const items=(Array.isArray(result.items)?result.items:[]).map((item,index)=>({
@@ -1517,7 +1517,7 @@ const generateAiDailyRoot=async()=>{
   if(aiDailyRoot?.locked){setAiMessage('這份字根內容已鎖定，請先解除鎖定再重新產生。');return;}
   setAiBusy(true);setAiMessage('正在尋找中高階字根與衍生詞……');
   try{
-    const seenTerms=(()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})();
+    const seenTerms=[...new Set([...( (()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})() ),...(aiDailyRoot?.words||[]).map(item=>String(item.en||'').toLowerCase())])];
     const result=await callGeminiApi({action:'daily-root',level:'高中學測至英文雜誌程度；盡可能完整列出該詞素所有值得學習的中高階衍生字，不設定固定數量',seenTerms});
     const stamp=Date.now();
     const root={date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),locked:false,updatedAt:Date.now(),
