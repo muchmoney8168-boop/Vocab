@@ -98,18 +98,28 @@ function buildRequest(action, body) {
   } else if (action === "daily-phrases") {
     const level = String(body.level || "高中程度").slice(0, 80);
     const mode = body.mode === "curated" ? "curated" : "family";
+    const requestedCoreWord = String(body.coreWord || "").trim();
+    const seenCoreWords = Array.isArray(body.seenCoreWords)
+      ? body.seenCoreWords.map(value => String(value || "").trim().toLowerCase()).filter(Boolean).slice(0, 100)
+      : [];
     if (mode === "family") {
       systemInstruction =
-        "你是嚴謹的高中英語片語教師。請製作一組同詞族辨析教學，盡可能完整列出所有真實、自然、值得學習且共用同一核心動詞或詞根的中高階片語，不設定固定數量；應涵蓋該核心詞常見且有辨析價值的不同 particles 與搭配，不可只挑少數代表例，優先選擇英文雜誌、新聞評論與正式文章常見的 phrasal verbs。片語必須真實自然，且彼此確實值得辨析；排除國中以下及過度基礎的入門片語。每個片語都要提供精確的繁體中文意思、自然英文例句與中文翻譯、常見搭配、使用語境及值得注意的用法。\n" +
-        "每個項目的 explanation 用自然、舒服的教學方式說明該片語實際表示什麼、語氣或使用時機，約 20 至 40 個中文字，通常一至兩句即可；不必強行拆解字面或介系詞，也不要寫成詞源分析。各項目的 meaning、explanation、example、collocations、examPoint、context 都只能說明該項自己的片語，不得把其他片語的意思、例句或說明混進來。若有真正容易混淆的同組片語，可在 similarTo 與 difference 這兩個專用欄位中明確指出；比較必須準確、簡潔，且只能比較同組實際列出的片語，不可為了填欄位硬湊。\n" +
-        "輸出繁體中文 JSON：{mode:family,coreWord:共用核心詞,group:本組名稱,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:自然且適中的單獨解釋,example:自然英文例句<br>繁體中文翻譯,coreWord:此片語共用的核心詞,group:詞族名稱,similarTo:本組中真正容易混淆的片語或空字串,difference:與 similarTo 的明確差異或空字串,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。所有欄位皆須存在。";
-      parts.push({ text: "請產生今日同詞族片語辨析組。程度：" + level + "。盡可能完整列出同一核心詞相關、值得學習的片語，不可為了控制數量而省略常見且有用的項目；各片語解釋與例句必須各自獨立。排除已經出現過的項目。" + getSeenTermsInstruction(body.seenTerms) });
+        "你是熟悉臺灣高中學測與英文雜誌用法的英語片語教師。請以指定的核心詞製作一組同詞族片語教學；若使用者有指定核心詞，必須使用該詞，不可自行換題。若沒有指定，請自行挑選一個高產、常見、值得學習且尚未使用過的核心詞族。盡可能完整列出所有真實、自然、值得學習的相關片語，不設定固定數量；優先涵蓋英文雜誌、新聞評論與正式文章常見的用法，不可只挑少數代表例，也不可為了湊數列入不自然或幾乎不使用的組合。程度以高中學測為主，可延伸至雜誌常見字彙，排除國中入門片語。
+" +
+        "最重要的是 explanation 的教學方式：請回到清楚、直觀的「拆解 → 組合 → 得到整體意思」方式。逐一說明該片語中核心動詞／名詞、介系詞、副詞或固定搭配各自帶出的基本意思，再解釋這些部分如何組合成整個片語的意思；若是引申義或慣用義，要說明合理的語意延伸，不可硬把每個小字翻成不正確的固定意思。explanation 約 20 至 40 個中文字，通常一至兩句，字數適中、講清楚就好。例：bring（帶來）＋ about（促成、導致）→ bring about（引起、造成）；這只是格式示意，請依每個片語實際語意重新分析。
+" +
+        "每個片語的 meaning、explanation、example、collocations、examPoint、context 都只能解釋該片語本身，不得混入同組其他片語的意思、例句或說明。不要在解釋中順便介紹別的片語，也不要硬做片語間比較；similarTo 與 difference 一律回傳空字串。每項都要有精確繁體中文意思、自然英文例句及中文翻譯、只屬於該片語的常見搭配、使用情境與必要的用法提醒。
+" +
+        "輸出繁體中文 JSON，所有欄位皆須存在：{mode:family,coreWord:本組核心詞,group:本組名稱,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:拆解各部分並說明如何組合成整體意思,example:自然英文例句<br>繁體中文翻譯,coreWord:此片語共用的核心詞,group:詞族名稱,similarTo:,difference:,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。";
+      parts.push({ text: "請產生今日同詞族片語辨析組。程度：" + level + "。指定核心詞：" + (requestedCoreWord || "未指定，請自行挑選一個未出現過的高價值詞族") + "。以前用過的核心詞：" + (seenCoreWords.join(", ") || "無") + "。必須盡可能完整列出該詞族值得學習的片語。每個 explanation 都要用拆解各部分再組合的方式，且只能解釋該項本身；不要把其他片語混進來。排除已經出現過的片語。" + getSeenTermsInstruction(body.seenTerms) });
     } else {
       systemInstruction =
-        "你是嚴謹的高中英語片語教師。請提供 6 至 8 個精選中高階英文片語，優先選擇英文雜誌、新聞、評論、科普文章與正式閱讀中常見且有辨識度的表達。排除國中以下及過度基礎的片語。片語需兼顧 phrasal verbs、固定搭配與慣用語，避免冷僻或不自然表達。每個片語都要提供精確的繁體中文意思、自然英文例句與中文翻譯、常見搭配、值得注意的用法及典型語境。\n" +
-        "每個項目的 explanation 用自然、舒服的教學方式說明該片語實際表示什麼、語氣或使用時機，約 20 至 40 個中文字，通常一至兩句即可；不必強行拆解字面或介系詞，也不要寫成詞源分析。各項目的 meaning、explanation、example、collocations、examPoint、context 都只能說明該項自己的片語，不得把清單中其他片語的意思、例句或說明混進來。只有在有真正容易混淆的片語時，才填 similarTo 與 difference，否則輸出空字串；不可為了填欄位硬湊比較。\n" +
-        "輸出繁體中文 JSON：{mode:curated,coreWord:,group:精選片語,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:自然且適中的單獨解釋,example:自然英文例句<br>繁體中文翻譯,coreWord:主要詞或空字串,group:片語類型或空字串,similarTo:容易混淆的片語或空字串,difference:差異或空字串,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。所有欄位皆須存在。";
-      parts.push({ text: "請產生今日精選片語清單。程度：" + level + "。共 6 至 8 個，選字精準、說明自然且每個項目各自獨立。" });
+        "你是熟悉臺灣高中學測與英文雜誌用法的英語片語教師。請提供 6 至 8 個精選中高階英文片語，優先選擇英文雜誌、新聞、評論、科普文章與正式閱讀常見的實用表達。程度以高中學測為主，可延伸至雜誌常見字彙，排除國中入門片語與冷僻、不自然的表達。片語需兼顧 phrasal verbs、固定搭配與慣用語。
+" +
+        "每個項目的 explanation 都要用清楚的「拆解 → 組合 → 得到整體意思」方式教學：說明片語中各個有意義部分的基本意思，再解釋如何組合成整個片語的意思；若是引申義或慣用義，說明合理的語意延伸，不可硬拆或誤解介系詞。每個 explanation 約 20 至 40 個中文字，字數適中，一至兩句即可。每個項目的 meaning、explanation、example、collocations、examPoint、context 只能說明該項自己的片語，不得混入清單中其他片語的意思、例句或說明；不要硬做片語間比較，similarTo 與 difference 一律回傳空字串。
+" +
+        "輸出繁體中文 JSON，所有欄位皆須存在：{mode:curated,coreWord:,group:精選片語,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:拆解各部分並說明如何組合成整體意思,example:自然英文例句<br>繁體中文翻譯,coreWord:主要詞或空字串,group:片語類型或空字串,similarTo:,difference:,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。";
+      parts.push({ text: "請產生今日精選片語清單。程度：" + level + "。共 6 至 8 個，逐項拆解片語組成並說明組合後的意思，說明各自獨立，不得混用其他片語。" + getSeenTermsInstruction(body.seenTerms) });
     }
     maxOutputTokens = 16384;
   } else if (action === "daily-root") {
