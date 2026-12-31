@@ -107,7 +107,7 @@ function buildRequest(action, body) {
         "你是嚴謹的高中英語片語教師。請提供 6 至 8 個精選中高階英文片語，優先選擇英文雜誌、新聞、評論、科普文章與正式閱讀中常見且有辨識度的表達。排除國中以下及過度基礎的片語。片語需兼顧 phrasal verbs、固定搭配與慣用語，避免冷僻或不自然表達。每個片語都要提供精確的繁體中文意思、自然英文例句與中文翻譯、常見搭配、值得注意的用法及典型語境。\n" +
         "每個項目的 explanation 都採用「拆解 → 組合 → 推導詞義」的方式：先說明這個片語中各組成詞本身的常見字面義；若有介系詞／副詞 particle，補充它在此處的方向、位置、狀態或作用意象；再說明這些部分合起來，如何自然引申成片語現在的意思。不要只逐字翻譯，也不要把字面解釋硬套到不成立的慣用義上。篇幅適中，約 25 至 50 個中文字、通常一至兩句。每個 explanation 只能解釋該項自己的片語，不得在 explanation 中提及、比較或混入清單中其他片語、其他片語的例句或意思。只有在確實有辨析價值時才填 similarTo 與 difference，並與 explanation 分開。\\n" +
         "輸出繁體中文 JSON：{mode:curated,coreWord:,group:精選片語,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:自然且適中的單獨解釋,example:自然英文例句<br>繁體中文翻譯,coreWord:主要詞或空字串,group:片語類型或空字串,similarTo:容易混淆的片語或空字串,difference:差異或空字串,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。所有欄位皆須存在。";
-      parts.push({ text: "請產生今日精選片語清單。程度：" + level + "。共 6 至 8 個，選字精準、說明自然且每個項目各自獨立。" });
+      parts.push({ text: "請產生今日精選片語清單。程度：" + level + "。共 6 至 8 個，選字精準、說明自然且每個項目各自獨立。" + exclusionText });
     }
     maxOutputTokens = mode === "family" ? 8192 : 3000;
   } else if (action === "daily-root") {
