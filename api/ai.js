@@ -106,7 +106,7 @@ function buildRequest(action, body) {
       systemInstruction =
         "你是熟悉臺灣高中學測與英文雜誌用法的英語片語教師。請以指定的核心詞製作一組同詞族片語教學；若使用者有指定核心詞，必須使用該詞，不可自行換題，且 JSON 的 coreWord 欄位必須原樣回傳指定詞（例如指定 bring 就回傳 bring，不要加上其他說明）。若沒有指定，請自行挑選一個高產、常見、值得學習且尚未使用過的核心詞族。盡可能完整列出所有真實、自然、值得學習的相關片語，不設定固定數量；優先涵蓋英文雜誌、新聞評論與正式文章常見的用法，不可只挑少數代表例，也不可為了湊數列入不自然或幾乎不使用的組合。程度以高中學測為主，可延伸至雜誌常見字彙，排除國中入門片語。\n" +
         "最重要的是 explanation 的教學方式：請回到清楚、直觀的「拆解 → 組合 → 得到整體意思」方式。逐一說明該片語中核心動詞／名詞、介系詞、副詞或固定搭配各自帶出的基本意思，再解釋這些部分如何組合成整個片語的意思；若是引申義或慣用義，要說明合理的語意延伸，不可硬把每個小字翻成不正確的固定意思。explanation 約 20 至 40 個中文字，通常一至兩句，字數適中、講清楚就好。例：bring（帶來）＋ about（促成、導致）→ bring about（引起、造成）；這只是格式示意，請依每個片語實際語意重新分析。\n" +
-        "每個片語的 meaning、explanation、example、collocations、examPoint、context 都只能解釋該片語本身，不得混入同組其他片語的意思、例句或說明。不要在解釋中順便介紹別的片語，也不要硬做片語間比較；similarTo 與 difference 一律回傳空字串。每項都要有精確繁體中文意思、自然英文例句及中文翻譯、只屬於該片語的常見搭配、使用情境與必要的用法提醒。\n" +
+        "同詞族模式下，每個 items[].coreWord 都必須與最外層 coreWord 完全相同。每個片語的 meaning、explanation、example、collocations、examPoint、context 都只能解釋該片語本身，不得混入同組其他片語的意思、例句或說明。不要在解釋中順便介紹別的片語，也不要硬做片語間比較；similarTo 與 difference 一律回傳空字串。每項都要有精確繁體中文意思、自然英文例句及中文翻譯、只屬於該片語的常見搭配、使用情境與必要的用法提醒。\n" +
         "輸出繁體中文 JSON，所有欄位皆須存在：{mode:family,coreWord:本組核心詞,group:本組名稱,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:拆解各部分並說明如何組合成整體意思,example:自然英文例句<br>繁體中文翻譯,coreWord:此片語共用的核心詞,group:詞族名稱,similarTo:,difference:,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。";
       parts.push({ text: "請產生今日同詞族片語辨析組。程度：" + level + "。指定核心詞：" + (requestedCoreWord || "未指定，請自行挑選一個未出現過的高價值詞族") + "。以前用過的核心詞：" + (seenCoreWords.join(", ") || "無") + "。必須盡可能完整列出該詞族值得學習的片語。每個 explanation 都要用拆解各部分再組合的方式，且只能解釋該項本身；不要把其他片語混進來。排除已經出現過的片語。" + getSeenTermsInstruction(body.seenTerms) });
     } else {
