@@ -349,7 +349,8 @@ useEffect(() => {
       setAiTranslationHistory(parseCloudValue(merged['vocab_ai_translation_history_v1'], []));
       const challenge = parseCloudValue(merged['vocab_ai_daily_translation_v1'], null);
 setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
-      setAiTranslationModes(challenge?.modes||['revise']);
+      const savedModes=Array.isArray(challenge?.modes)?challenge.modes.filter(mode=>mode==='revise'||mode==='model'):[];
+       setAiTranslationModes(savedModes.length?savedModes:['revise']);
       const dailyPhrases= parseCloudValue(merged[DAILY_PHRASES_KEY], null);
       setAiDailyPhrases(dailyPhrases);
       setAiPhraseMode(dailyPhrases?.mode || 'family');
@@ -401,7 +402,7 @@ const[aiTranslationDirection,setAiTranslationDirection]=useState('zh-en');
 const[aiDailyChallenge,setAiDailyChallenge]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')}catch{return null}});
 const[aiTranslationAnswer,setAiTranslationAnswer]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')?.answer||''}catch{return ''}});
 const[aiTranslationHistory,setAiTranslationHistory]=useState(()=>{try{const value=JSON.parse(localStorage.getItem('vocab_ai_translation_history_v1')||'[]');return Array.isArray(value)?value:[]}catch{return []}});
-const[aiTranslationModes,setAiTranslationModes]=useState(()=>{try{return JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')?.modes||['revise']}catch{return ['revise']}});
+const[aiTranslationModes,setAiTranslationModes]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null')?.modes;const valid=Array.isArray(saved)?saved.filter(mode=>mode==='revise'||mode==='model'):[];return valid.length?valid:['revise']}catch{return ['revise']}});
 const[translationChatInput,setTranslationChatInput]=useState('');
 const[showTranslationFavorites,setShowTranslationFavorites]=useState(false);
 const[aiDailyPhrases,setAiDailyPhrases]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')}catch{return null}});
