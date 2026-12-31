@@ -1597,6 +1597,7 @@ const generateAiDailyRoot=async()=>{
         if(!key||isBasicRootWord(item.en)||seenSet.has(key)||batchSeen.has(key))return false;
         batchSeen.add(key);return true;
       })};
+    if(root.root&&seenSet.has(normalizeDailyTerm(root.root)))throw new Error('這個詞根先前已經出現過；請重新產生新的字根。');
     if(!root.root||!root.words.length)throw new Error('沒有找到未出現過的合適衍生字；請重新產生。');
     addDailySeenTerms([...root.words.map(item=>item.en),root.root]);
     root.selectedIds=root.words.map(item=>item.id);
