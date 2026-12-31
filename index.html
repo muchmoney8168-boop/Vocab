@@ -106,12 +106,13 @@ const FIREBASE_CONFIG = {
 };
 const DAILY_PHRASES_KEY = 'vocab_ai_daily_phrases_v1';
 const DAILY_ROOT_KEY = 'vocab_ai_daily_root_v1';
+const DAILY_SEEN_TERMS_KEY = 'vocab_ai_seen_terms_v1';
 const DAILY_WRITING_KEY = 'vocab_ai_daily_writing_v1';
 const WORD_CONTENT_OVERRIDES_KEY = 'vocab_word_content_overrides_v1';
 const CLOUD_STORAGE_KEYS = [
   LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
   'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
-  DAILY_PHRASES_KEY, DAILY_ROOT_KEY, DAILY_WRITING_KEY, WORD_CONTENT_OVERRIDES_KEY, 'vocab_ai_token_total_v1'
+  DAILY_PHRASES_KEY, DAILY_ROOT_KEY, DAILY_WRITING_KEY, DAILY_SEEN_TERMS_KEY, WORD_CONTENT_OVERRIDES_KEY, 'vocab_ai_token_total_v1'
 ];
 let cloudSyncUser = null;
 let cloudSyncReady = false;
@@ -1109,6 +1110,47 @@ const createCustomBook=(title)=>{
   setWords([]);setSelectedBankGroup('ALL');setSelectedReviewGroups(['Group 1']);setCurrentIndex(0);setIsFlipped(false);setBankViewMode('card');
   setShowCreateBookModal(false);setCreateBookTitle('');return book;
 };
+const renameCustomBook=(bookId)=>{
+  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
+  const title=window.prompt('重新命名書本',book.title);if(title===null)return;const clean=title.trim();if(!clean)return;
+  const next=books.map(item=>item.id===bookId?{...item,title:clean}:item);saveBooks(next);setBooks(next);setNotice('書本已重新命名。');
+};
+const deleteCustomBook=(bookId)=>{
+  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
+  if(!window.confirm('確定刪除書本「'+book.title+'」及其中 '+(book.words||[]).length+' 張卡片？此操作無法復原。'))return;
+  const next=books.filter(item=>item.id!==bookId);saveBooks(next);setBooks(next);
+  const records=loadLearningRecords();Object.keys(records).forEach(key=>{if(key.startsWith(bookId+'::'))delete records[key];});saveLearningRecords(records);
+  if(activeBookId===bookId){setActiveBookId(BUILTIN_BOOK_ID);setWords(DEFAULT_WORDS);setSelectedBankGroup('ALL');setCurrentIndex(0);setIsFlipped(false);setMainMode('books');}
+  if(aiTargetBookId===bookId){setAiTargetBookId('ai_vocab_book');setAiTargetGroup('Group 1');}
+  if(bookManagerId===bookId)setBookManagerId(null);setNotice('書本及其卡片、學習紀錄已刪除。');
+};
+const moveCustomBook=(bookId,direction)=>{
+  const list=books.filter(item=>!item.builtin&&!item.managed);const i=list.findIndex(item=>item.id===bookId),j=i+direction;if(i<0||j<0||j>=list.length)return;
+  [list[i],list[j]]=[list[j],list[i]];const fixed=books.filter(item=>item.builtin||item.managed);const next=[...fixed,...list];saveBooks(next);setBooks(next);
+};
+const renameGroupInBook=(bookId,oldName)=>{
+  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
+  const value=window.prompt('重新命名組別',oldName);if(value===null)return;const clean=value.trim();if(!clean||clean===oldName)return;
+  const names=book.groups||[];if(names.includes(clean)){setNotice('這個組別名稱已存在。');return;}
+  const nextGroups=names.map(name=>name===oldName?clean:name);const nextWords=(book.words||[]).map(word=>(word.group||'Group 1')===oldName?{...word,group:clean}:word);
+  const next=books.map(item=>item.id===bookId?{...item,groups:nextGroups,words:nextWords}:item);saveBooks(next);setBooks(next);
+  if(bookId===activeBookId){setWords(nextWords);if(selectedBankGroup===oldName)setSelectedBankGroup(clean);setSelectedReviewGroups(previous=>previous.map(name=>name===oldName?clean:name));}
+  if(aiTargetBookId===bookId&&aiTargetGroup===oldName)setAiTargetGroup(clean);setNotice('組別已重新命名。');
+};
+const deleteGroupFromBook=(bookId,groupName)=>{
+  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;
+  const fallback=(book.groups||[]).find(name=>name!==groupName)||'Group 1';const count=(book.words||[]).filter(word=>(word.group||'Group 1')===groupName).length;
+  if(!window.confirm('確定刪除組別「'+groupName+'」？其中 '+count+' 張卡片會移至「'+fallback+'」，不會刪除卡片。'))return;
+  const nextGroups=(book.groups||[]).filter(name=>name!==groupName);if(!nextGroups.length)nextGroups.push(fallback);
+  const nextWords=(book.words||[]).map(word=>(word.group||'Group 1')===groupName?{...word,group:fallback}:word);
+  const next=books.map(item=>item.id===bookId?{...item,groups:nextGroups,words:nextWords}:item);saveBooks(next);setBooks(next);
+  if(bookId===activeBookId){setWords(nextWords);if(selectedBankGroup===groupName)setSelectedBankGroup(fallback);setSelectedReviewGroups(previous=>previous.filter(name=>name!==groupName));setCurrentIndex(0);setIsFlipped(false);}
+  if(aiTargetBookId===bookId&&aiTargetGroup===groupName)setAiTargetGroup(fallback);setNotice('組別已刪除，原卡片已移至「'+fallback+'」。');
+};
+const moveGroupInBook=(bookId,groupName,direction)=>{
+  const book=books.find(item=>item.id===bookId);if(!book||book.builtin||book.managed)return;const groups=[...(book.groups||[])];const i=groups.indexOf(groupName),j=i+direction;if(i<0||j<0||j>=groups.length)return;
+  [groups[i],groups[j]]=[groups[j],groups[i]];const next=books.map(item=>item.id===bookId?{...item,groups}:item);saveBooks(next);setBooks(next);
+};
 const addGroupToBook=(bookId,name)=>{
   const clean=String(name||'').trim();
   if(!clean){setNotice('請先輸入組別名稱。');return false;}
@@ -1341,7 +1383,7 @@ const generateAiDailyQuestion=async()=>{
   if(aiDailyChallenge?.locked){setAiMessage('這份翻譯題已鎖定，請先解除鎖定再重新出題。');return;}
   setAiBusy(true);setAiMessage('正在出今日翻譯題……');
   try{
-    const result=await callGeminiApi({action:'translation-question',direction:aiTranslationDirection,level:'高中程度'});
+    const result=await callGeminiApi({action:'translation-question',direction:aiTranslationDirection,level:'高中學測程度；篇幅接近正式學測單題'});
     if(!result.question)throw new Error('AI 沒有回傳題目。');
     const challenge={id:'translation_'+Date.now(),date:localDayKey(),direction:aiTranslationDirection,question:String(result.question),hint:String(result.hint||''),focus:String(result.focus||''),answer:'',modes:['revise'],grade:null,discussion:[],favorite:false,locked:false,updatedAt:Date.now()};
     setAiDailyChallenge(challenge);setAiTranslationAnswer('');setAiTranslationModes(['revise']);setTranslationChatInput('');
@@ -1451,16 +1493,19 @@ const generateAiDailyPhrases=async()=>{
   if(aiDailyPhrases?.locked){setAiMessage('這份片語內容已鎖定，請先解除鎖定再重新產生。');return;}
   setAiBusy(true);setAiMessage('正在整理中高階片語……');
   try{
-    const result=await callGeminiApi({action:'daily-phrases',mode:aiPhraseMode,level:'高中中高階／學測與雜誌閱讀'});
+    const seenTerms=(()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})();
+    const result=await callGeminiApi({action:'daily-phrases',mode:aiPhraseMode,level:'高中學測至英文雜誌程度；優先完整列出同詞族中所有真實且值得辨析的相關片語，不設定固定數量',seenTerms});
     const stamp=Date.now();
-    const items=(Array.isArray(result.items)?result.items:[]).slice(0,8).map((item,index)=>({
+    const items=(Array.isArray(result.items)?result.items:[]).map((item,index)=>({
       id:'daily_phrase_'+stamp+'_'+index,
       phrase:String(item.phrase||'').trim(),meaning:String(item.meaning||'').trim(),explanation:String(item.explanation||item.literalExplanation||'').trim(),example:String(item.example||'').trim(),
       group:String(item.group||result.group||'').trim(),coreWord:String(item.coreWord||result.coreWord||'').trim(),
       similarTo:String(item.similarTo||'').trim(),difference:String(item.difference||'').trim(),examPoint:String(item.examPoint||'').trim(),context:String(item.context||'').trim(),
       collocations:Array.isArray(item.collocations)?item.collocations.map(value=>String(value||'').trim()).filter(Boolean):[]
-    })).filter(item=>item.phrase);
-    if(!items.length)throw new Error('AI 沒有產生可用的片語。');
+    })).filter(item=>item.phrase&&!seenTerms.includes(item.phrase.toLowerCase()));
+    if(!items.length)throw new Error('沒有找到未出現過的片語；請重新產生。');
+    const updatedSeen=[...new Set([...seenTerms,...items.map(item=>item.phrase.toLowerCase())])];
+    localStorage.setItem(DAILY_SEEN_TERMS_KEY,JSON.stringify(updatedSeen));
     const daily={date:localDayKey(),mode:aiPhraseMode,coreWord:String(result.coreWord||'').trim(),group:String(result.group||'').trim(),items,selectedIds:items.map(item=>item.id),locked:false,updatedAt:Date.now()};
     setAiDailyPhrases(daily);setAiPhraseMode(aiPhraseMode);setAiPhraseSelectedIds(daily.selectedIds);
     localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(daily));
@@ -1472,13 +1517,16 @@ const generateAiDailyRoot=async()=>{
   if(aiDailyRoot?.locked){setAiMessage('這份字根內容已鎖定，請先解除鎖定再重新產生。');return;}
   setAiBusy(true);setAiMessage('正在尋找中高階字根與衍生詞……');
   try{
-    const result=await callGeminiApi({action:'daily-root',level:'高中中高階／學術閱讀'});
+    const seenTerms=(()=>{try{return JSON.parse(localStorage.getItem(DAILY_SEEN_TERMS_KEY)||'[]')}catch{return []}})();
+    const result=await callGeminiApi({action:'daily-root',level:'高中學測至英文雜誌程度；盡可能完整列出該詞素所有值得學習的中高階衍生字，不設定固定數量',seenTerms});
     const stamp=Date.now();
     const root={date:localDayKey(),root:String(result.root||'').trim(),rootMeaning:String(result.rootMeaning||'').trim(),origin:String(result.origin||'').trim(),explanation:String(result.explanation||'').trim(),locked:false,updatedAt:Date.now(),
-      words:(Array.isArray(result.words)?result.words:[]).slice(0,10).map((item,index)=>({
+      words:(Array.isArray(result.words)?result.words:[]).map((item,index)=>({
         id:'daily_root_'+stamp+'_'+index,en:String(item.en||'').trim(),pos:String(item.pos||'').trim(),zh:String(item.zh||'').trim(),example:String(item.example||'').trim(),note:String(item.note||'').trim(),memory:String(item.memory||item.mem||'').trim()
-      })).filter(item=>item.en&&!isBasicRootWord(item.en))};
-    if(!root.root||!root.words.length)throw new Error('AI 沒有產生足夠的中高階衍生詞；請重新產生。');
+      })).filter(item=>item.en&&!isBasicRootWord(item.en)&&!seenTerms.includes(item.en.toLowerCase()))};
+    if(!root.root||!root.words.length)throw new Error('沒有找到未出現過的合適衍生字；請重新產生。');
+    const updatedSeen=[...new Set([...seenTerms,...root.words.map(item=>item.en.toLowerCase())])];
+    localStorage.setItem(DAILY_SEEN_TERMS_KEY,JSON.stringify(updatedSeen));
     root.selectedIds=root.words.map(item=>item.id);
     setAiDailyRoot(root);setAiRootSelectedIds(root.selectedIds);
     localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(root));
@@ -1705,7 +1753,7 @@ return(
 <div className="space-y-5 animate-fade-in">
   <section className="flex items-end justify-between gap-3 px-1"><div><p className="text-[10px] tracking-[.25em] uppercase text-violet-300 font-bold">THE COLLECTION</p><h2 className="text-2xl font-black text-white mt-1">我的書庫</h2><p className="text-xs text-slate-500 mt-1">選一本書，繼續累積你的詞彙。</p></div><div className="flex items-center gap-2"><span className="text-sm text-slate-500">{books.length} 冊</span><button onClick={()=>setShowCreateBookModal(true)} className="rounded-xl bg-violet-600 hover:bg-violet-500 px-3 py-2 text-xs font-bold text-white">＋ 新增書本</button></div></section>
    <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-3 flex flex-wrap items-center gap-2"><span className="text-xs font-semibold text-slate-300">組別管理</span><select value={bookManagerId||''} onChange={e=>setBookManagerId(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-2 text-xs text-white"><option value="">選擇自訂書本</option>{books.filter(book=>!book.builtin).map(book=><option key={book.id} value={book.id}>{book.title}</option>)}</select></section>
-   {bookManagerId&&<section className="rounded-2xl border border-violet-500/20 bg-[#111727] p-3 space-y-2"><div className="text-xs font-bold text-white">{books.find(book=>book.id===bookManagerId)?.title||'書本'}：組別</div><div className="flex flex-wrap gap-1.5">{(()=>{const book=books.find(item=>item.id===bookManagerId);return [...new Set([...(book?.groups||[]),...(book?.words||[]).map(word=>word.group||'Group 1')])].map(group=><span key={group} className="rounded-lg bg-white/[.06] px-2.5 py-1.5 text-[11px] text-slate-200">{group}</span>);})()}</div><div className="flex gap-2"><input value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} placeholder="輸入新組別名稱" className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-white"/><button onClick={()=>addGroupToBook(bookManagerId,newGroupName)} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white">＋ 新增組別</button></div></section>}
+   {bookManagerId&&<section className="rounded-2xl border border-violet-500/20 bg-[#111727] p-3 space-y-2"><div className="text-xs font-bold text-white">{books.find(book=>book.id===bookManagerId)?.title||'書本'}：組別</div><div className="space-y-2">{(()=>{const book=books.find(item=>item.id===bookManagerId);const groups=[...new Set([...(book?.groups||[]),...(book?.words||[]).map(word=>word.group||'Group 1')])];return groups.map((group,index)=><div key={group} className="flex items-center gap-1.5 rounded-lg bg-white/[.04] p-2"><span className="min-w-0 flex-1 text-[11px] text-slate-200">{group}</span><button onClick={()=>moveGroupInBook(bookManagerId,group,-1)} disabled={index===0} className="rounded bg-gray-800 px-2 py-1 text-[10px] disabled:opacity-30">↑</button><button onClick={()=>moveGroupInBook(bookManagerId,group,1)} disabled={index===groups.length-1} className="rounded bg-gray-800 px-2 py-1 text-[10px] disabled:opacity-30">↓</button><button onClick={()=>renameGroupInBook(bookManagerId,group)} className="rounded bg-violet-900/60 px-2 py-1 text-[10px]">改名</button><button onClick={()=>deleteGroupFromBook(bookManagerId,group)} className="rounded bg-rose-900/50 px-2 py-1 text-[10px]">刪除</button></div>);})()}</div><div className="flex gap-2"><input value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} placeholder="輸入新組別名稱" className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-xs text-white"/><button onClick={()=>addGroupToBook(bookManagerId,newGroupName)} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white">＋ 新增組別</button></div></section>}
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
   {books.map((book,index)=>{
     const count=book.id===BUILTIN_BOOK_ID?4500:(book.words||[]).length;
@@ -1713,7 +1761,7 @@ return(
       <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${book.color||'from-violet-600 to-blue-800'}`}></div>
       <div className="p-5 flex gap-4 items-center">
         <div className={`relative w-[76px] h-[104px] shrink-0 rounded-r-lg rounded-l-sm bg-gradient-to-br ${book.color||'from-violet-600 to-blue-800'} flex items-center justify-center text-xl font-black tracking-tight text-white shadow-xl border border-white/20`} style={{boxShadow:'inset 6px 0 0 rgba(0,0,0,.18), 0 12px 24px rgba(0,0,0,.28)'}}><span className="absolute left-2 top-0 bottom-0 border-l border-white/15"></span>{book.icon||'📘'}</div>
-        <div className="min-w-0 flex-1"><p className="text-[9px] tracking-[.2em] uppercase text-slate-500 font-bold">VOLUME {String(index+1).padStart(2,'0')}</p><h3 className="font-extrabold text-white text-base leading-snug mt-1">{book.title}</h3><p className="text-xs text-slate-500 mt-2">{book.id===BUILTIN_BOOK_ID?'4,500 個單字':count?`${count} 個單字`:'等待加入單字'}</p><button onClick={async()=>{setActiveBookId(book.id);setBankViewMode('card');setCurrentIndex(0);setIsFlipped(false);setSelectedBankGroup(book.id===BUILTIN_BOOK_ID?'Group 1':'ALL');if(book.id===BUILTIN_BOOK_ID){setSelectedReviewGroups(['Group 1']);setIsLoading(true);try{const data=await fetchGroupData(1);setWords(data);setNotice(null)}catch(e){setWords(DEFAULT_WORDS);setNotice('無法載入內建單字檔。')}finally{setIsLoading(false)}}else{setWords(book.words||[]);setSelectedReviewGroups([...new Set([...(book.groups||[]),...(book.words||[]).map(w=>w.group||'Group 1')])]);setNotice(null)}setMainMode('bank')}} className="mt-3 px-3.5 py-2 rounded-xl bg-white text-slate-950 text-xs font-bold hover:bg-violet-100 transition">開啟書本 ↗</button></div>
+        <div className="min-w-0 flex-1"><p className="text-[9px] tracking-[.2em] uppercase text-slate-500 font-bold">VOLUME {String(index+1).padStart(2,'0')}</p><h3 className="font-extrabold text-white text-base leading-snug mt-1">{book.title}</h3><p className="text-xs text-slate-500 mt-2">{book.id===BUILTIN_BOOK_ID?'4,500 個單字':count?`${count} 個單字`:'等待加入單字'}</p><button onClick={async()=>{setActiveBookId(book.id);setBankViewMode('card');setCurrentIndex(0);setIsFlipped(false);setSelectedBankGroup(book.id===BUILTIN_BOOK_ID?'Group 1':'ALL');if(book.id===BUILTIN_BOOK_ID){setSelectedReviewGroups(['Group 1']);setIsLoading(true);try{const data=await fetchGroupData(1);setWords(data);setNotice(null)}catch(e){setWords(DEFAULT_WORDS);setNotice('無法載入內建單字檔。')}finally{setIsLoading(false)}}else{setWords(book.words||[]);setSelectedReviewGroups([...new Set([...(book.groups||[]),...(book.words||[]).map(w=>w.group||'Group 1')])]);setNotice(null)}setMainMode('bank')}} className="mt-3 px-3.5 py-2 rounded-xl bg-white text-slate-950 text-xs font-bold hover:bg-violet-100 transition">開啟書本 ↗</button>{!book.builtin&&!book.managed&&<div className="mt-2 flex flex-wrap gap-1.5"><button onClick={()=>renameCustomBook(book.id)} className="rounded-lg bg-violet-900/60 px-2.5 py-1.5 text-[10px] text-violet-100">重新命名</button><button onClick={()=>moveCustomBook(book.id,-1)} disabled={index<=2} className="rounded-lg bg-gray-800 px-2 py-1.5 text-[10px] disabled:opacity-30">↑</button><button onClick={()=>moveCustomBook(book.id,1)} disabled={index===books.length-1} className="rounded-lg bg-gray-800 px-2 py-1.5 text-[10px] disabled:opacity-30">↓</button><button onClick={()=>deleteCustomBook(book.id)} className="rounded-lg bg-rose-900/50 px-2.5 py-1.5 text-[10px] text-rose-100">刪除書本</button></div>}</div>
       </div>
     </article>
   })}
