@@ -68,8 +68,8 @@ function buildRequest(action, body) {
     const direction = body.direction === "en-zh" ? "en-zh" : "zh-en";
     const level = String(body.level || "高中程度").slice(0, 80);
     systemInstruction =
-      "你是英語翻譯練習教師。請產生一題有教學價值、沒有歧義的短句翻譯題，難度符合指定程度。避免冷僻知識。輸出 JSON：{question:字串, direction:字串, hint:字串, focus:字串}。zh-en 題目必須是繁體中文，en-zh 題目必須是英文。不要附上答案。";
-    parts.push({ text: "請產生一題每日翻譯練習。方向：" + direction + "；程度：" + level + "。請自然且有挑戰性。" });
+      "你是英語翻譯練習教師。請產生一題有完整語意脈絡、沒有歧義、接近臺灣高中學測翻譯題長度的句子，不要再出只有幾個字的短句。zh-en 題目約 30 至 45 個繁體中文字；en-zh 題目約 20 至 32 個英文單字。題目應是一個自然完整的長句，或由語意緊密相連的兩個分句構成，難度符合高中學測中上程度，能測到高中常見核心字彙、自然搭配與一至兩個重要句構（例如關係子句、分詞構句、讓步／條件／原因子句、對比或抽象概念），但不可刻意堆疊艱深字詞或冷僻知識。內容應貼近日常、教育、科技、環境、社會或文化議題，並確保翻譯方向正確。輸出 JSON：{question:字串, direction:字串, hint:字串, focus:字串}。zh-en 題目必須是繁體中文，en-zh 題目必須是英文。不要附上答案。";
+    parts.push({ text: "請產生一題每日翻譯練習。方向：" + direction + "；程度：" + level + "。句子長度務必符合學測單題的實際長度，不要縮成短句。" });
     maxOutputTokens = 512;
   } else if (action === "translation-grade") {
     const question = String(body.question || "").slice(0, 1200);
@@ -94,12 +94,14 @@ function buildRequest(action, body) {
   } else if (action === "daily-phrases") {
     const level = String(body.level || "高中程度").slice(0, 80);
     const mode = body.mode === "curated" ? "curated" : "family";
+    const seenItems = Array.isArray(body.seenItems) ? [...new Set(body.seenItems.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))].slice(-5000) : [];
+    const exclusionText = seenItems.length ? "\\n\\n以下英文片語／單字曾在先前每日內容出現，這次絕對不可再次列出或以大小寫、連字號、空格變化規避： " + seenItems.join(", ") + "。請選擇完全不同、仍符合程度的項目。" : "";
     if (mode === "family") {
       systemInstruction =
-        "你是嚴謹的高中英語片語教師。請製作一組同詞族辨析教學，提供 4 至 6 個結構相似、共用同一核心動詞或詞根的中高階片語，優先選擇英文雜誌、新聞評論與正式文章常見的 phrasal verbs。片語必須真實自然，且彼此確實值得辨析；排除國中以下及過度基礎的入門片語。每個片語都要提供精確的繁體中文意思、自然英文例句與中文翻譯、常見搭配、使用語境及值得注意的用法。\n" +
+        "你是嚴謹的高中英語片語教師。請以一個明確的核心動詞或詞根為主題，完整整理同詞族中所有你能可靠想到、且值得高中生學習與辨析的中高階英文片語。不得設定 4 至 6 個或任何固定數量上限；只要是真實、自然、常見於高中學測閱讀、英文雜誌、新聞評論、科普文章或正式文章，且確實具有學習價值的相關片語，都應列出。優先涵蓋不同 particle、常見語意延伸與值得辨析的用法，並盡量列全；但不可為了湊數納入不自然、極冷僻、只有字面巧合或與核心詞族無關的片語。片語必須真實自然，且彼此確實值得辨析；排除國中以下及過度基礎的入門片語。每個片語都要提供精確的繁體中文意思、自然英文例句與中文翻譯、常見搭配、使用語境及值得注意的用法。\n" +
         "每個項目的 explanation 都採用「拆解 → 組合 → 推導詞義」的方式：先說明這個片語中各組成詞本身的常見字面義；若有介系詞／副詞 particle，補充它在此處的方向、位置、狀態或作用意象；再說明這些部分合起來，如何自然引申成片語現在的意思。不要只逐字翻譯，也不要把字面解釋硬套到不成立的慣用義上。篇幅適中，約 25 至 50 個中文字、通常一至兩句。最重要的是每個 explanation 只能拆解和解釋該項自己的片語，不得在解釋中提及、比較或混入同組其他片語、其他片語的例句或意思。若確實有辨析價值，才可另外填 similarTo 與 difference；這兩欄與 explanation 分開，不可把比較內容混入 explanation。\\n" +
         "輸出繁體中文 JSON：{mode:family,coreWord:共用核心詞,group:本組名稱,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:自然且適中的單獨解釋,example:自然英文例句<br>繁體中文翻譯,coreWord:此片語共用的核心詞,group:詞族名稱,similarTo:本組中真正容易混淆的片語或空字串,difference:與 similarTo 的明確差異或空字串,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。所有欄位皆須存在。";
-      parts.push({ text: "請產生今日同詞族片語辨析組。程度：" + level + "。全組共用同一核心詞，選出真正值得比較的片語，但各片語的解釋與例句必須各自獨立。" });
+      parts.push({ text: "請產生今日同詞族片語辨析組。程度：" + level + "。全組共用同一核心詞，務必盡量完整列出所有合乎程度且有實用價值的相關片語，不設個數上限；各片語的解釋與例句必須各自獨立。" + exclusionText });
     } else {
       systemInstruction =
         "你是嚴謹的高中英語片語教師。請提供 6 至 8 個精選中高階英文片語，優先選擇英文雜誌、新聞、評論、科普文章與正式閱讀中常見且有辨識度的表達。排除國中以下及過度基礎的片語。片語需兼顧 phrasal verbs、固定搭配與慣用語，避免冷僻或不自然表達。每個片語都要提供精確的繁體中文意思、自然英文例句與中文翻譯、常見搭配、值得注意的用法及典型語境。\n" +
@@ -107,13 +109,15 @@ function buildRequest(action, body) {
         "輸出繁體中文 JSON：{mode:curated,coreWord:,group:精選片語,items:[{phrase:英文片語,meaning:繁體中文意思,explanation:自然且適中的單獨解釋,example:自然英文例句<br>繁體中文翻譯,coreWord:主要詞或空字串,group:片語類型或空字串,similarTo:容易混淆的片語或空字串,difference:差異或空字串,collocations:[只屬於此片語的常見搭配],examPoint:只針對此片語的考點或用法提醒,context:此片語常見的文章語境}]}。所有欄位皆須存在。";
       parts.push({ text: "請產生今日精選片語清單。程度：" + level + "。共 6 至 8 個，選字精準、說明自然且每個項目各自獨立。" });
     }
-    maxOutputTokens = 3000;
+    maxOutputTokens = mode === "family" ? 8192 : 3000;
   } else if (action === "daily-root") {
     const level = String(body.level || "高中程度").slice(0, 80);
+    const seenItems = Array.isArray(body.seenItems) ? [...new Set(body.seenItems.map(value => String(value || "").trim().toLowerCase()).filter(Boolean))].slice(-5000) : [];
+    const exclusionText = seenItems.length ? "\\n\\n以下詞根與衍生單字已在過去每日字根內容出現，這次不可再次選用或以詞形變化、大小寫變化重複： " + seenItems.join(", ") + "。請改選從未出現過的詞素與相關單字。" : "";
     systemInstruction =
-      "你是重視語源正確性、擅長把複雜詞拆到可理解層次的英語構詞教師。請挑選一個適合高中中高階學習的真實詞根、字首或字尾，提供 4 至 7 個真正含有該詞素、且達中高階或具有明確形態學學習價值的單字。排除國中常見基礎詞彙；不得只憑拼字相似湊字。若存在歷史音變、字形變體或經由中間語言轉變，請說明。每個單字都要有完整而細緻的構詞分析：盡可能標出有意義的 prefix、root/base、derivational suffix，逐一解釋可確認的來源、原始義、現代功能，以及有意義的詞素如何共同形成整體詞義；只負責詞性的字尾要明確標示其語法功能，不可假稱它提供了詞義。注意區分現代可辨識構詞與歷史語源；無法可靠拆解的部分直接註明，不可杜撰。每個單字都必須提供自然英文例句及繁體中文翻譯。memory 逐字獨立判斷：若詞根原義確實能幫助推導該單字的現代意思，就用它設計具體、好想像的畫面，清楚說明語意如何連結；不可只寫「某字根＋某形容詞字尾」這種拆字公式。若詞素雖真實存在但不足以推導該字意思，就改用貼合英文發音的諧音，編成具體情境並標示為諧音助記。不要因為本組主題是字根，就強迫每個字都使用字根記憶法。輸出前逐字核對：每個 memory 都必須真的有助於記住該字，不得只是重複 note。輸出繁體中文 JSON：{root:詞素本身,rootMeaning:核心意思,origin:來源語言或字源說明,explanation:詞根整體教學與語意發展,words:[{en:英文單字原形,pos:詞性,zh:繁體中文意思,example:英文例句<br>繁體中文翻譯,note:細緻構詞拆解（各詞素義、來源、功能及組合推理）,memory:能推導詞義時採字根聯想，否則明確標示為諧音助記}]}。各欄位皆須存在；不得猜測字源或使用空泛的拆解。" ;
-    parts.push({ text: "請產生今日中高階字根教學。程度：" + level + "。優先選擇對閱讀文章、理解學術字彙有幫助的詞素，嚴格排除過於基礎的衍生字。" });
-    maxOutputTokens = 2600;
+      "你是重視語源正確性、擅長把複雜詞拆到可理解層次的英語構詞教師。請挑選一個適合高中學測、英文雜誌與學術閱讀的真實詞根、字首或字尾，並盡可能完整列出所有你能可靠確認、真正含有該詞素且達高中學測中高階、雜誌常見程度或具有明確形態學學習價值的實際單字。不得設定 4 至 7 個或其他固定數量上限；以完整整理為優先，但不可納入國中常見基礎詞、僅拼字相似的字或不可靠的詞源猜測。排除國中常見基礎詞彙；不得只憑拼字相似湊字。若存在歷史音變、字形變體或經由中間語言轉變，請說明。每個單字都要有完整而細緻的構詞分析：盡可能標出有意義的 prefix、root/base、derivational suffix，逐一解釋可確認的來源、原始義、現代功能，以及有意義的詞素如何共同形成整體詞義；只負責詞性的字尾要明確標示其語法功能，不可假稱它提供了詞義。注意區分現代可辨識構詞與歷史語源；無法可靠拆解的部分直接註明，不可杜撰。每個單字都必須提供自然英文例句及繁體中文翻譯。memory 逐字獨立判斷：若詞根原義確實能幫助推導該單字的現代意思，就用它設計具體、好想像的畫面，清楚說明語意如何連結；不可只寫「某字根＋某形容詞字尾」這種拆字公式。若詞素雖真實存在但不足以推導該字意思，就改用貼合英文發音的諧音，編成具體情境並標示為諧音助記。不要因為本組主題是字根，就強迫每個字都使用字根記憶法。輸出前逐字核對：每個 memory 都必須真的有助於記住該字，不得只是重複 note。輸出繁體中文 JSON：{root:詞素本身,rootMeaning:核心意思,origin:來源語言或字源說明,explanation:詞根整體教學與語意發展,words:[{en:英文單字原形,pos:詞性,zh:繁體中文意思,example:英文例句<br>繁體中文翻譯,note:細緻構詞拆解（各詞素義、來源、功能及組合推理）,memory:能推導詞義時採字根聯想，否則明確標示為諧音助記}]}。各欄位皆須存在；不得猜測字源或使用空泛的拆解。" ;
+    parts.push({ text: "請產生今日中高階字根教學。程度：" + level + "。優先選擇對高中學測閱讀、英文雜誌與學術文章有幫助的詞素，不設相關字數上限；請完整列出所有符合程度且可靠的衍生字。" + exclusionText });
+    maxOutputTokens = 8192;
   } else if (action === "translation-discussion") {
     const question = String(body.question || "").slice(0, 1200);
     const direction = body.direction === "en-zh" ? "en-zh" : "zh-en";
