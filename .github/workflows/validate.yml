@@ -3,6 +3,7 @@ name: Validate Vocab app
 on:
   push:
     branches:
+      - main
       - chatgpt/gemini-ai-integration
       - feature/firebase-cloud-sync
   pull_request:
