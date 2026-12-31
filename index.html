@@ -106,11 +106,12 @@ const FIREBASE_CONFIG = {
 };
 const DAILY_PHRASES_KEY = 'vocab_ai_daily_phrases_v1';
 const DAILY_ROOT_KEY = 'vocab_ai_daily_root_v1';
+const DAILY_WRITING_KEY = 'vocab_ai_daily_writing_v1';
 const WORD_CONTENT_OVERRIDES_KEY = 'vocab_word_content_overrides_v1';
 const CLOUD_STORAGE_KEYS = [
   LEARNING_STORAGE_KEY, DAILY_ACTIVITY_KEY, BOOKS_STORAGE_KEY, ANKI_DAILY_KEY, ANKI_SETTINGS_KEY, ANKI_COUNTER_KEY,
   'vocab_ai_translation_history_v1', 'vocab_ai_daily_translation_v1',
-  DAILY_PHRASES_KEY, DAILY_ROOT_KEY, WORD_CONTENT_OVERRIDES_KEY, 'vocab_ai_token_total_v1'
+  DAILY_PHRASES_KEY, DAILY_ROOT_KEY, DAILY_WRITING_KEY, WORD_CONTENT_OVERRIDES_KEY, 'vocab_ai_token_total_v1'
 ];
 let cloudSyncUser = null;
 let cloudSyncReady = false;
@@ -184,6 +185,9 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
   const localRoot = parseCloudValue(localData[DAILY_ROOT_KEY], null);
   const cloudRoot = parseCloudValue(cloudData[DAILY_ROOT_KEY], null);
   const root = chooseDailyRecord(localRoot, cloudRoot);
+  const localWriting = parseCloudValue(localData[DAILY_WRITING_KEY], null);
+  const cloudWriting = parseCloudValue(cloudData[DAILY_WRITING_KEY], null);
+  const writing = chooseDailyRecord(localWriting, cloudWriting);
   const localAnkiDaily=parseCloudValue(localData[ANKI_DAILY_KEY],{});
   const cloudAnkiDaily=parseCloudValue(cloudData[ANKI_DAILY_KEY],{});
   const mergedAnkiDaily={...(cloudAnkiDaily||{})};
@@ -215,6 +219,7 @@ const key = String(item?.id || item?.gradedAt || (item?.date + '|' + item?.quest
     'vocab_ai_daily_translation_v1': challenge ? JSON.stringify(challenge) : null,
     [DAILY_PHRASES_KEY]: phrases ? JSON.stringify(phrases) : null,
     [DAILY_ROOT_KEY]: root ? JSON.stringify(root) : null,
+    [DAILY_WRITING_KEY]: writing ? JSON.stringify(writing) : null,
     [WORD_CONTENT_OVERRIDES_KEY]: JSON.stringify(mergedWordOverrides),
     'vocab_ai_token_total_v1': String(Math.max(localTokens, cloudTokens))
   };
@@ -352,6 +357,7 @@ setAiDailyChallenge(challenge); setAiTranslationAnswer(challenge?.answer || '');
       const dailyRoot = parseCloudValue(merged[DAILY_ROOT_KEY], null);
       setAiDailyRoot(dailyRoot);
       setAiRootSelectedIds(Array.isArray(dailyRoot?.selectedIds)?dailyRoot.selectedIds:(dailyRoot?.words || []).map(item => item.id));
+      setAiDailyWriting(parseCloudValue(merged[DAILY_WRITING_KEY], null));
       setWordContentOverrides(parseCloudValue(merged[WORD_CONTENT_OVERRIDES_KEY], {}));
       setAiUsageTotal(Number(merged['vocab_ai_token_total_v1']) || 0);
       cloudSyncReady = true;
@@ -402,6 +408,8 @@ const[aiDailyPhrases,setAiDailyPhrases]=useState(()=>{try{return JSON.parse(loca
 const[aiPhraseMode,setAiPhraseMode]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null')?.mode||'family'}catch{return 'family'}});
 const[aiPhraseSelectedIds,setAiPhraseSelectedIds]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null');return Array.isArray(saved?.selectedIds)?saved.selectedIds:(saved?.items||[]).map(item=>item.id)}catch{return []}});
 const[aiDailyRoot,setAiDailyRoot]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null')}catch{return null}});
+const[aiDailyWriting,setAiDailyWriting]=useState(()=>{try{return JSON.parse(localStorage.getItem(DAILY_WRITING_KEY)||'null')}catch{return null}});
+const[dailyTab,setDailyTab]=useState('translation');
 const[aiRootSelectedIds,setAiRootSelectedIds]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null');return Array.isArray(saved?.selectedIds)?saved.selectedIds:(saved?.words||[]).map(item=>item.id)}catch{return []}});
 const isDailyContentVisible=item=>!!item&&(item.date===localDayKey()||item.locked===true);
 const[aiUsageTotal,setAiUsageTotal]=useState(()=>Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0);
@@ -933,6 +941,7 @@ const aiTranslationHistory=JSON.parse(localStorage.getItem('vocab_ai_translation
 const aiDailyTranslation=JSON.parse(localStorage.getItem('vocab_ai_daily_translation_v1')||'null');
 const aiDailyPhrases=JSON.parse(localStorage.getItem(DAILY_PHRASES_KEY)||'null');
 const aiDailyRoot=JSON.parse(localStorage.getItem(DAILY_ROOT_KEY)||'null');
+const aiDailyWriting=JSON.parse(localStorage.getItem(DAILY_WRITING_KEY)||'null');
 const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0;
     // 除了每張卡的統計紀錄，也輸出一份攤平的逐次複習事件表，方便檢查時間序列。
     // 舊版只有按鈕次數的資料不會有 history，不能憑空補出過去的時間。
@@ -942,7 +951,7 @@ const aiTokenTotal=Number(localStorage.getItem('vocab_ai_token_total_v1')||0)||0
     }).filter(event=>event.at).sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
     const backup={
       format:'lexicon-studio-progress-backup',
-      version:7,
+      version:8,
       exportedAt:new Date().toISOString(),
       learningRecords:records,
       reviewHistory,
@@ -955,6 +964,7 @@ aiTranslationHistory:Array.isArray(aiTranslationHistory)?aiTranslationHistory:[]
 aiDailyTranslation,
 aiDailyPhrases,
 aiDailyRoot,
+aiDailyWriting,
 wordContentOverrides:JSON.parse(localStorage.getItem(WORD_CONTENT_OVERRIDES_KEY)||'{}')||{},
 aiTokenTotal
     };
@@ -1050,6 +1060,12 @@ if(backup.aiDailyPhrases){
       const selected=current&&String(current.date||'')>String(backup.aiDailyRoot.date||'')?current:backup.aiDailyRoot;
       localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(selected));
       setAiDailyRoot(selected);setAiRootSelectedIds(Array.isArray(selected.selectedIds)?selected.selectedIds:(selected.words||[]).map(item=>item.id));
+    }
+    if(backup.aiDailyWriting){
+      const current=JSON.parse(localStorage.getItem(DAILY_WRITING_KEY)||'null');
+      const selected=current&&String(current.date||'')>String(backup.aiDailyWriting.date||'')?current:backup.aiDailyWriting;
+      localStorage.setItem(DAILY_WRITING_KEY,JSON.stringify(selected));
+      setAiDailyWriting(selected);
     }
     if(backup.wordContentOverrides&&typeof backup.wordContentOverrides==='object'&&!Array.isArray(backup.wordContentOverrides)){
       const currentOverrides=JSON.parse(localStorage.getItem(WORD_CONTENT_OVERRIDES_KEY)||'{}')||{};
@@ -1291,11 +1307,12 @@ const runAiImageExtract=async()=>{
   finally{setAiBusy(false);}
 };
 const toggleDailyLock=kind=>{
-  const item=kind==='translation'?aiDailyChallenge:kind==='phrases'?aiDailyPhrases:aiDailyRoot;
+  const item=kind==='translation'?aiDailyChallenge:kind==='phrases'?aiDailyPhrases:kind==='writing'?aiDailyWriting:aiDailyRoot;
   if(!item)return;
   const next={...item,locked:!item.locked,updatedAt:Date.now()};
   if(kind==='translation'){setAiDailyChallenge(next);localStorage.setItem('vocab_ai_daily_translation_v1',JSON.stringify(next));}
   else if(kind==='phrases'){setAiDailyPhrases(next);localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(next));}
+  else if(kind==='writing'){setAiDailyWriting(next);localStorage.setItem(DAILY_WRITING_KEY,JSON.stringify(next));}
   else{setAiDailyRoot(next);localStorage.setItem(DAILY_ROOT_KEY,JSON.stringify(next));}
   setAiMessage(next.locked?'已鎖定這份每日內容；跨日後仍會保留題目與進度。':'已解除鎖定；下一次換日後將恢復每日更新。');
 };
@@ -1468,6 +1485,26 @@ const generateAiDailyRoot=async()=>{
   }catch(error){setAiMessage('❌ '+error.message);}
   finally{setAiBusy(false);}
 };
+const generateAiDailyWriting=async()=>{
+  if(aiDailyWriting?.locked){setAiMessage('這份作文內容已鎖定，請先解除鎖定再重新產生。');return;}
+  setAiBusy(true);setAiMessage('正在準備今日學測作文句型……');
+  try{
+    const result=await callGeminiApi({action:'daily-writing',level:'高中學測英文作文'});
+    const writing={
+      id:'writing_'+Date.now(),date:localDayKey(),theme:String(result.theme||'').trim(),
+      sentence:String(result.sentence||'').trim(),translation:String(result.translation||'').trim(),
+      context:String(result.context||'').trim(),
+      keyParts:(Array.isArray(result.keyParts)?result.keyParts:[]).map(item=>({part:String(item.part||'').trim(),role:String(item.role||'').trim(),explanation:String(item.explanation||'').trim()})).filter(item=>item.part),
+      vocabulary:(Array.isArray(result.vocabulary)?result.vocabulary:[]).map(item=>({original:String(item.original||'').trim(),type:item.type==='enrichment'?'enrichment':'precision',options:(Array.isArray(item.options)?item.options:[]).map(option=>({word:String(option.word||'').trim(),meaning:String(option.meaning||'').trim(),nuance:String(option.nuance||'').trim(),example:String(option.example||'').trim()})).filter(option=>option.word)})).filter(item=>item.original),
+      sentencePatterns:(Array.isArray(result.sentencePatterns)?result.sentencePatterns:[]).map(item=>({pattern:String(item.pattern||'').trim(),function:String(item.function||'').trim(),example:String(item.example||'').trim()})).filter(item=>item.pattern),
+      usageNote:String(result.usageNote||'').trim(),locked:false,updatedAt:Date.now()
+    };
+    if(!writing.sentence||!writing.translation)throw new Error('AI 沒有回傳完整的英文句子與中文翻譯，請重新產生。');
+    setAiDailyWriting(writing);localStorage.setItem(DAILY_WRITING_KEY,JSON.stringify(writing));
+    setAiMessage('今日作文句型已準備完成。可從關鍵片段、精準道地用字與內容延伸表達開始學習。');
+  }catch(error){setAiMessage('❌ '+error.message);}
+  finally{setAiBusy(false);}
+};
 const translationRecordKey=record=>String(record?.id||record?.gradedAt||String(record?.date||'')+'|'+String(record?.question||''));
 const toggleTranslationFavorite=record=>{
   if(!record)return;
@@ -1541,8 +1578,8 @@ const todayAnkiStats=ankiDailyStats[localDayKey()]||{newCount:0,reviewCount:0};
 const totalRatedCount=Object.values(stats).reduce((sum,n)=>sum+(Number(n)||0),0);
 const masteredCount=Object.values(cardMastery).filter(level=>level==='blue'||level==='green').length;
 const greeting=(()=>{const h=new Date().getHours();return h<11?'早安，準備好開始今天的單字旅程嗎？':h<18?'午安，來累積一點學習進度吧。':'晚安，今天也為自己留一點進步。';})();
-const pageKey=mainMode==='home'?'home':mainMode==='shelf'?'shelf':mainMode==='bank'?'shelf':mainMode==='ai'?'ai':mainMode==='translation'?'translation':mainMode==='phrases'?'phrases':mainMode==='roots'?'roots':'quiz';
-const isAiLearningMode=['ai','translation','phrases','roots'].includes(mainMode);
+const pageKey=mainMode==='home'?'home':mainMode==='shelf'?'shelf':mainMode==='bank'?'shelf':mainMode==='ai'?'ai':mainMode==='daily'?'daily':'quiz';
+const isAiLearningMode=['ai','daily'].includes(mainMode);
 const currentTranslationGrade=aiDailyChallenge?.grade||null;
 const currentTranslationReview=currentTranslationGrade?.studentReview||(!currentTranslationGrade?.idealTranslation&&!currentTranslationGrade?.highScoreWriting?currentTranslationGrade:null);
 const favoriteTranslationHistory=aiTranslationHistory.filter(item=>item.favorite);
@@ -1606,6 +1643,11 @@ return(
 </div>
 
 {notice&&<div className="mb-4 p-3 bg-indigo-950/70 border border-indigo-800/80 rounded-xl text-indigo-200 text-xs flex justify-between items-center shadow"><span>{notice}</span><button onClick={()=>setNotice(null)} className="text-indigo-400 font-bold ml-2 hover:text-white">✕</button></div>}
+{mainMode==='daily'&&(
+  <div className="mb-5 grid grid-cols-4 gap-1 rounded-xl border border-white/[.08] bg-[#0f1421] p-1">
+    {[{key:'translation',label:'翻譯'},{key:'writing',label:'作文'},{key:'roots',label:'字根'},{key:'phrases',label:'片語'}].map(item=><button key={item.key} onClick={()=>{setDailyTab(item.key);setAiMessage('');}} className={'rounded-lg px-2 py-3 text-xs font-bold transition '+(dailyTab===item.key?'bg-violet-600 text-white':'text-slate-400 hover:text-white')}>{item.label}</button>)}
+  </div>
+)}
 {isAiLearningMode&&(
   <section className="mb-5 rounded-2xl border border-white/[.08] bg-[#111727] p-4">
     <label className="block text-xs font-bold text-slate-200">AI 使用代碼
@@ -1742,9 +1784,9 @@ return(
 )}
 
 
-{mainMode==='translation'&&(
+{mainMode==='daily'&&dailyTab==='translation'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
-      <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">每日翻譯練習</h3><p className="text-[11px] text-slate-500 mt-1">可直接生成簡潔滿分版或作文高分版；只有批改模式需要先作答。分析後能持續追問並收藏完整討論。</p></div>{aiDailyChallenge&&(aiDailyChallenge.date===localDayKey()||aiDailyChallenge.locked)&&<button onClick={()=>toggleDailyLock('translation')} className={`shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${aiDailyChallenge.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300'}`}>{aiDailyChallenge.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}</div>
+      <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">每日翻譯練習</h3><p className="text-[11px] text-slate-500 mt-1">可選擇自己作答後請 AI 批改，或直接查看最簡潔、道地且資訊完整的滿分譯法。</p></div>{aiDailyChallenge&&(aiDailyChallenge.date===localDayKey()||aiDailyChallenge.locked)&&<button onClick={()=>toggleDailyLock('translation')} className={`shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${aiDailyChallenge.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300'}`}>{aiDailyChallenge.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}</div>
       <label className="block text-xs font-semibold text-slate-300">翻譯方向
         <select value={aiTranslationDirection} onChange={e=>setAiTranslationDirection(e.target.value)} className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 text-sm text-white outline-none focus:border-violet-500">
           <option value="zh-en">中翻英</option><option value="en-zh">英翻中</option>
@@ -1762,7 +1804,6 @@ return(
             {[
               {key:'revise',title:'我寫翻譯，請 AI 批改',desc:'評分、逐句修正，說明文法與用字。'},
               {key:'model',title:'最簡單用字：滿分自然譯法（直接生成）',desc:'不必先作答，直接提供精簡、道地、資訊完整的版本與關鍵拆解。'},
-              {key:'essay',title:'作文高分用字／句型（直接生成）',desc:'不必先作答，提供高分版本、多種替換字的語氣與搭配差異，以及可遷移句型。'}
             ].map(mode=><label key={mode.key} className="flex items-start gap-2 rounded-lg bg-white/[.025] p-2.5 cursor-pointer">
               <input type="checkbox" checked={aiTranslationModes.includes(mode.key)} onChange={e=>updateTranslationModes(e.target.checked?[...aiTranslationModes,mode.key]:aiTranslationModes.filter(key=>key!==mode.key))} className="mt-0.5 rounded border-gray-700 bg-gray-900 text-violet-600 focus:ring-0"/>
               <span><span className="block text-xs font-semibold text-slate-100">{mode.title}</span><span className="mt-0.5 block text-[10px] leading-relaxed text-slate-500">{mode.desc}</span></span>
@@ -1789,16 +1830,6 @@ return(
                   <p className="text-sm font-semibold leading-relaxed text-white">{currentTranslationGrade.idealTranslation.translation}</p>
                   {currentTranslationGrade.idealTranslation.whyConcise&&<p className="text-xs leading-relaxed text-slate-300">{currentTranslationGrade.idealTranslation.whyConcise}</p>}
                   {Array.isArray(currentTranslationGrade.idealTranslation.keyPhrases)&&currentTranslationGrade.idealTranslation.keyPhrases.length>0&&<div className="space-y-1">{currentTranslationGrade.idealTranslation.keyPhrases.map((item,index)=><p key={index} className="text-xs text-slate-300">• {item}</p>)}</div>}
-                </div>
-              )}
-              {currentTranslationGrade.highScoreWriting&&(
-                <div className="rounded-xl border border-violet-500/20 bg-violet-500/[.04] p-3 space-y-2">
-                  <p className="text-xs font-bold text-violet-300">③ 高分學測作文用字／句型</p>
-                  <p className="text-sm font-semibold leading-relaxed text-white">{currentTranslationGrade.highScoreWriting.translation}</p>
-                  {currentTranslationGrade.highScoreWriting.explanation&&<p className="text-xs leading-relaxed text-slate-300">{currentTranslationGrade.highScoreWriting.explanation}</p>}
-                  {Array.isArray(currentTranslationGrade.highScoreWriting.vocabulary)&&currentTranslationGrade.highScoreWriting.vocabulary.map((item,index)=><div key={index} className="rounded-lg bg-white/[.03] p-2"><p className="text-xs font-semibold text-violet-200">{item.item} <span className="font-normal text-slate-400">{item.meaning}</span></p>{item.usage&&<p className="mt-1 text-[11px] text-slate-400">{item.usage}</p>}</div>)}
-                  {Array.isArray(currentTranslationGrade.highScoreWriting.sentencePatterns)&&currentTranslationGrade.highScoreWriting.sentencePatterns.map((item,index)=><div key={index} className="rounded-lg bg-white/[.03] p-2"><p className="text-xs font-semibold text-sky-200">{item.pattern}</p><p className="mt-1 text-[11px] text-slate-400">{item.meaning}</p>{item.example&&<p className="mt-1 text-[11px] text-slate-300">{item.example}</p>}</div>)}
-                  {currentTranslationGrade.highScoreWriting.notes&&<p className="text-[11px] text-slate-400">{currentTranslationGrade.highScoreWriting.notes}</p>}
                 </div>
               )}
               <button onClick={()=>toggleTranslationFavorite(aiDailyChallenge)} className={'w-full rounded-xl border px-3 py-2.5 text-xs font-bold '+(aiDailyChallenge.favorite?'border-amber-500/50 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300')}>{aiDailyChallenge.favorite?'★ 已收藏這份翻譯紀錄（點擊取消）':'☆ 收藏這份翻譯紀錄'}</button>
@@ -1831,7 +1862,6 @@ return(
             <p className="mt-2 text-[10px] text-slate-500">我的翻譯</p><p className="text-xs text-slate-200">{item.answer}</p>
             {item.grade?.studentReview?.reference&&<><p className="mt-2 text-[10px] text-slate-500">參考翻譯</p><p className="text-xs text-slate-200">{item.grade.studentReview.reference}</p></>}
             {item.grade?.idealTranslation?.translation&&<><p className="mt-2 text-[10px] text-slate-500">滿分寫法</p><p className="text-xs text-slate-200">{item.grade.idealTranslation.translation}</p></>}
-            {item.grade?.highScoreWriting?.translation&&<><p className="mt-2 text-[10px] text-slate-500">高分寫法</p><p className="text-xs text-slate-200">{item.grade.highScoreWriting.translation}</p></>}
             {(item.discussion||[]).length>0&&<div className="mt-2 border-t border-white/10 pt-2"><p className="text-[10px] text-slate-500">延伸討論紀錄</p>{item.discussion.map((message,i)=><p key={i} className="mt-1 text-xs text-slate-300"><strong>{message.role==='user'?'我':'AI'}：</strong>{message.content}</p>)}</div>}
             <button onClick={()=>toggleTranslationFavorite(item)} className="mt-2 text-[10px] text-amber-300">取消收藏</button>
           </details>)}
@@ -1841,7 +1871,62 @@ return(
   )}
 
 
-{mainMode==='phrases'&&(
+
+{mainMode==='daily'&&dailyTab==='writing'&&(
+    <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div><h3 className="text-sm font-bold text-white">每日學測作文句型</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">每天精讀一個可運用於高中學測作文的英文句子，從關鍵片段、精準用字與內容延伸，學會寫得自然又有層次。</p></div>
+        {aiDailyWriting&&(aiDailyWriting.date===localDayKey()||aiDailyWriting.locked)&&<button onClick={()=>toggleDailyLock('writing')} className={"shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold "+(aiDailyWriting.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300')}>{aiDailyWriting.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}
+      </div>
+      <button disabled={aiBusy||!!aiDailyWriting?.locked} onClick={generateAiDailyWriting} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyWriting?.locked?'🔒 已鎖定，解除後可換句子':aiDailyWriting?.date===localDayKey()?'重新產生今日作文句型':'產生今日作文句型'}</button>
+      {isDailyContentVisible(aiDailyWriting)&&(
+        <div className="space-y-3">
+          <div className="rounded-xl border border-violet-500/20 bg-violet-500/[.05] p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2"><span className="text-[10px] font-bold tracking-wider text-violet-300">TODAY'S WRITING</span>{aiDailyWriting.theme&&<span className="rounded-md bg-violet-500/10 px-2 py-1 text-[10px] text-violet-200">{aiDailyWriting.theme}</span>}</div>
+            <p className="text-base font-semibold leading-relaxed text-white">{aiDailyWriting.sentence}</p>
+            <p className="border-t border-white/10 pt-2 text-xs leading-relaxed text-emerald-300">{aiDailyWriting.translation}</p>
+            {aiDailyWriting.context&&<p className="text-[11px] leading-relaxed text-slate-400">適用情境：{aiDailyWriting.context}</p>}
+          </div>
+          {(aiDailyWriting.keyParts||[]).length>0&&(
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-white">① 關鍵片段拆解</h4>
+              {aiDailyWriting.keyParts.map((item,index)=><div key={index} className="rounded-xl border border-white/[.07] bg-[#0c1220] p-3">
+                <p className="text-sm font-bold text-sky-200">{item.part}</p>
+                {item.role&&<p className="mt-1 text-[10px] text-violet-300">{item.role}</p>}
+                {item.explanation&&<p className="mt-1 text-xs leading-relaxed text-slate-300">{item.explanation}</p>}
+              </div>)}
+            </div>
+          )}
+          {(aiDailyWriting.vocabulary||[]).length>0&&(
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-white">② 高分用字：精準道地與內容延伸</h4>
+              {aiDailyWriting.vocabulary.map((item,index)=><div key={index} className="rounded-xl border border-white/[.07] bg-[#0c1220] p-3 space-y-2">
+                <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-bold text-white">{item.original}</span><span className={"rounded-md px-2 py-0.5 text-[10px] font-bold "+(item.type==='enrichment'?'bg-emerald-500/10 text-emerald-300':'bg-violet-500/10 text-violet-300')}>{item.type==='enrichment'?'內容延伸型':'精準道地型'}</span></div>
+                {(item.options||[]).map((option,optionIndex)=><div key={optionIndex} className="rounded-lg bg-white/[.035] p-2">
+                  <p className="text-xs font-semibold text-emerald-200">{option.word}<span className="ml-2 font-normal text-slate-400">{option.meaning}</span></p>
+                  {option.nuance&&<p className="mt-1 text-[11px] leading-relaxed text-slate-300">{option.nuance}</p>}
+                  {option.example&&<p className="mt-1 text-[11px] leading-relaxed text-sky-200">{option.example}</p>}
+                </div>)}
+              </div>)}
+            </div>
+          )}
+          {(aiDailyWriting.sentencePatterns||[]).length>0&&(
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-white">③ 值得轉用的句型</h4>
+              {aiDailyWriting.sentencePatterns.map((item,index)=><div key={index} className="rounded-xl border border-white/[.07] bg-[#0c1220] p-3">
+                <p className="text-sm font-semibold text-sky-200">{item.pattern}</p>
+                {item.function&&<p className="mt-1 text-[11px] leading-relaxed text-slate-300">{item.function}</p>}
+                {item.example&&<p className="mt-1 text-[11px] leading-relaxed text-emerald-200">{item.example}</p>}
+              </div>)}
+            </div>
+          )}
+          {aiDailyWriting.usageNote&&<p className="rounded-lg border border-amber-500/15 bg-amber-500/[.04] p-3 text-[11px] leading-relaxed text-amber-100">寫作提醒：{aiDailyWriting.usageNote}</p>}
+        </div>
+      )}
+    </section>
+  )}
+  
+{mainMode==='daily'&&dailyTab==='phrases'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
       <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">每日片語</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">以英文雜誌與正式文章常見的中高階片語為主，排除國中以下的基礎片語。</p></div>{aiDailyPhrases&&(aiDailyPhrases.date===localDayKey()||aiDailyPhrases.locked)&&<button onClick={()=>toggleDailyLock('phrases')} className={`shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${aiDailyPhrases.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300'}`}>{aiDailyPhrases.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}</div>
       <div className="grid grid-cols-2 gap-2">
@@ -1874,7 +1959,7 @@ return(
     </section>
   )}
   
-{mainMode==='roots'&&(
+{mainMode==='daily'&&dailyTab==='roots'&&(
     <section className="rounded-2xl border border-white/[.08] bg-[#111727] p-4 space-y-3">
       <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-bold text-white">每日字根解析</h3><p className="mt-1 text-[11px] leading-relaxed text-slate-500">只保留真正有拆解價值的中高階詞彙，不為了湊數硬拆基礎單字。</p></div>{aiDailyRoot&&(aiDailyRoot.date===localDayKey()||aiDailyRoot.locked)&&<button onClick={()=>toggleDailyLock('root')} className={`shrink-0 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${aiDailyRoot.locked?'border-amber-400/40 bg-amber-500/10 text-amber-200':'border-gray-700 bg-gray-900 text-slate-300'}`}>{aiDailyRoot.locked?'🔒 已鎖定':'🔒 鎖定今日'}</button>}</div>
       <button disabled={aiBusy||!!aiDailyRoot?.locked} onClick={generateAiDailyRoot} className="w-full rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-3 text-sm font-bold text-white">{aiBusy?'AI 正在整理……':aiDailyRoot?.locked?'🔒 已鎖定，解除後可換內容':aiDailyRoot?.date===localDayKey()?'重新產生今日字根':'產生今日字根'}</button>
@@ -2220,14 +2305,12 @@ return(
 </>  
 )}  
   
-<nav className="fixed z-40 bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-3xl rounded-2xl border border-white/10 bg-[#111625]/95 backdrop-blur-xl shadow-2xl shadow-black/50 p-1.5 grid grid-cols-7 gap-1">
+<nav className="fixed z-40 bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-3xl rounded-2xl border border-white/10 bg-[#111625]/95 backdrop-blur-xl shadow-2xl shadow-black/50 p-1.5 grid grid-cols-5 gap-1">
   <button onClick={()=>setMainMode('home')} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='home'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">⌂</span><span className="text-[9px] font-bold">主頁</span></button>
   <button onClick={()=>setMainMode('shelf')} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='shelf'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">▤</span><span className="text-[9px] font-bold">書庫</span></button>
   <button onClick={()=>{setMainMode('review_setup');setIsFlipped(false)}} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='quiz'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">◎</span><span className="text-[9px] font-bold">測驗</span></button>
   <button onClick={()=>{setMainMode('ai');setAiMessage('');}} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='ai'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">✦</span><span className="text-[9px] font-bold">AI 字卡</span></button>
-  <button onClick={()=>{setMainMode('translation');setAiMessage('');}} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='translation'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">文</span><span className="text-[9px] font-bold">翻譯</span></button>
-  <button onClick={()=>{setMainMode('roots');setAiMessage('');}} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='roots'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">◈</span><span className="text-[9px] font-bold">字根</span></button>
-  <button onClick={()=>{setMainMode('phrases');setAiMessage('');}} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='phrases'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">▱</span><span className="text-[9px] font-bold">片語</span></button>
+  <button onClick={()=>{setMainMode('daily');setAiMessage('');}} className={"rounded-xl py-2 flex flex-col items-center gap-1 transition "+(pageKey==='daily'?'bg-violet-500/15 text-violet-200':'text-slate-500 hover:text-slate-200')}><span className="text-base leading-none">✎</span><span className="text-[9px] font-bold">每日學習</span></button>
 </nav>
 
 {showCreateBookModal&&<div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onClick={()=>setShowCreateBookModal(false)}><div className="w-full max-w-sm rounded-2xl border border-violet-500/30 bg-[#131825] p-5 shadow-2xl" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between mb-4"><h3 className="text-base font-bold text-white">新增自訂書本</h3><button onClick={()=>setShowCreateBookModal(false)} className="text-slate-400">✕</button></div><label className="block text-xs font-semibold text-slate-300">書本名稱<input autoFocus value={createBookTitle} onChange={e=>setCreateBookTitle(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&createBookTitle.trim())createCustomBook(createBookTitle);}} placeholder="例如：英文閱讀單字" className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 text-sm text-white outline-none focus:border-violet-500"/></label><p className="mt-2 text-[10px] text-slate-500">建立後會自動建立 Group 1，可再自行新增其他組別。</p><div className="mt-4 flex gap-2"><button onClick={()=>setShowCreateBookModal(false)} className="flex-1 rounded-xl border border-gray-700 py-2.5 text-xs text-slate-300">取消</button><button disabled={!createBookTitle.trim()} onClick={()=>createCustomBook(createBookTitle)} className="flex-1 rounded-xl bg-violet-600 py-2.5 text-xs font-bold text-white disabled:opacity-40">建立書本</button></div></div></div>}
