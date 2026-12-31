@@ -68,14 +68,14 @@ function buildRequest(action, body) {
     const direction = body.direction === "en-zh" ? "en-zh" : "zh-en";
     const level = String(body.level || "高中程度").slice(0, 80);
     systemInstruction =
-      "你是英語翻譯練習教師。請產生一題有教學價值、沒有歧義的短句翻譯題，難度符合指定程度。避免冷僻知識。輸出 JSON：{question:字串, direction:字串, hint:字串, focus:字串}。zh-en 題目必須是繁體中文，en-zh 題目必須是英文。不要附上答案。";
-    parts.push({ text: "請產生一題每日翻譯練習。方向：" + direction + "；程度：" + level + "。請自然且有挑戰性。" });
+      "你是熟悉臺灣高中學測的英語翻譯教師。請產生一題單句翻譯，篇幅與學測正式考題中的單題相近，不要再出只有幾個字的短句。zh-en 題目使用繁體中文，約 25 至 40 個中文字，內容應是一個資訊完整、自然流暢的複合句或較長單句；en-zh 題目使用英文，約 18 至 28 個英文單字，難度與上述中文題相當。題材取自高中生熟悉的生活、學習、科技、環境、文化或社會議題，考查常見但值得學習的字彙、搭配詞與句型；避免冷僻知識、過度艱深文法、語意含糊或不自然的句子。輸出 JSON：{question:字串, direction:字串, hint:字串, focus:字串}。不要附上答案。";
+    parts.push({ text: "請產生一題每日學測程度翻譯練習。方向：" + direction + "；程度：" + level + "。篇幅必須接近正式學測單題，句意完整且有教學價值。" });
     maxOutputTokens = 512;
   } else if (action === "translation-grade") {
     const question = String(body.question || "").slice(0, 1200);
     const answer = String(body.answer || "").slice(0, 2000);
     const direction = body.direction === "en-zh" ? "en-zh" : "zh-en";
-    const allowedModes = new Set(["revise", "model", "essay"]);
+    const allowedModes = new Set(["revise", "model"]);
     const modes = Array.isArray(body.modes)
       ? [...new Set(body.modes.filter((mode) => allowedModes.has(mode)))]
       : ["revise"];
@@ -83,12 +83,10 @@ function buildRequest(action, body) {
     if (!modes.length) throw new Error("請至少選擇一種翻譯分析模式。");
     if (modes.includes("revise") && !answer.trim()) throw new Error("選擇翻譯批改模式時，請先輸入你的翻譯。");
     systemInstruction =
-      "你是嚴謹、精確的高中英語翻譯與寫作教師。請使用繁體中文分析，並依照要求的 modes 只輸出對應欄位；未選擇的欄位必須設為 null。不可把華麗但不自然的句子當成高分，也不可為了追求簡潔而遺漏原文重要資訊。\\n" +
-      "輸出必須是 JSON 物件，格式如下：{studentReview: null 或 {score:0到100整數, reference:忠實參考譯文, naturalVersion:修正後自然譯文, strengths:[優點], corrections:[{original:原句片段,suggestion:建議修改,reason:原因}], explanation:整體評語, grammarPoints:[文法重點]}, idealTranslation: null 或 {translation:最精簡、道地、忠實且能拿滿分的譯文, whyConcise:說明為何此寫法精煉自然且資訊完整, keyPhrases:[值得學習的關鍵表達]}, highScoreWriting: null 或 {translation:較有層次、適合高中學測高分表達的譯文, explanation:整體寫法特色, vocabulary:[{item:可替換的高分單字或片語,meaning:中文意思,usage:此處使用理由與搭配／語氣差異}], sentencePatterns:[{pattern:句型,meaning:功能或語意,example:可套用的例句}], notes:使用時應注意的地方}}。陣列沒有內容時回傳空陣列，不可省略欄位。\\n" +
+      "你是嚴謹、精確的高中英語翻譯教師。請使用繁體中文分析，並依照要求的 modes 只輸出對應欄位；未選擇的欄位必須設為 null。不可把華麗但不自然的句子當成高分，也不可為了追求簡潔而遺漏原文重要資訊。\\n" +
+      "輸出必須是 JSON 物件，格式如下：{studentReview: null 或 {score:0到100整數, reference:忠實參考譯文, naturalVersion:修正後自然譯文, strengths:[優點], corrections:[{original:原句片段,suggestion:建議修改,reason:原因}], explanation:整體評語, grammarPoints:[文法重點]}, idealTranslation: null 或 {translation:最精簡、道地、忠實且能拿滿分的譯文, whyConcise:說明為何此寫法精煉自然且資訊完整, keyPhrases:[值得學習的關鍵表達]}}。陣列沒有內容時回傳空陣列，不可省略欄位。\\n" +
       "studentReview：只有 modes 包含 revise 時才評閱學生作答。公平評分語意、文法、用字與自然度；同義且正確的譯文應給高分，不可只因與參考答案不同就扣分。未選 revise 時 studentReview 必須是 null。\\n" +
-      "idealTranslation：提供最簡潔、自然、忠實、文法正確且完整涵蓋原意的滿分版本；以清楚精準的常用字為優先，避免不必要的艱深字。\\n" +
-      "highScoreWriting：提供較有層次的高分學測表達。請認真拆解，不可只給一個華麗版本；vocabulary 至少提供 4 至 6 個在本句語境中可用的高品質替換字或片語，說明中文意思、搭配方式、語氣／正式程度，以及為何適合此處。若某個詞有多種替換選項，請分別列出並指出細微差異；所有替換都必須自然、精確，不能為了艱深而犧牲道地程度。sentencePatterns 提供 2 至 4 個值得學習且可遷移使用的句型，並給自然例句。\\n" +
-      "若中翻英，著重能用於高中英文作文的表達；若英翻中，譯文仍須自然，並分析原英文值得學習的用字與句型，不要硬把中文譯文改成英文作文。";
+      "idealTranslation：只有 modes 包含 model 時才提供。給出最簡潔、自然、忠實、文法正確且完整涵蓋原意的滿分版本；以清楚精準的常用字為優先，避免不必要的艱深字，並說明關鍵搭配與精煉之處。未選 model 時 idealTranslation 必須是 null。";
     parts.push({ text: "翻譯方向：" + direction + "\\n題目：" + question + "\\n學生作答：" + (answer || "（未作答；請勿進行學生作答批改）") + "\\n指定模式：" + modes.join(", ") + "\\n請只產生已選擇的分析，未選擇的欄位設為 null。" });
     maxOutputTokens = 4096;
   } else if (action === "daily-phrases") {
@@ -114,6 +112,16 @@ function buildRequest(action, body) {
       "你是重視語源正確性、擅長把複雜詞拆到可理解層次的英語構詞教師。請挑選一個適合高中中高階學習的真實詞根、字首或字尾，提供 4 至 7 個真正含有該詞素、且達中高階或具有明確形態學學習價值的單字。排除國中常見基礎詞彙；不得只憑拼字相似湊字。若存在歷史音變、字形變體或經由中間語言轉變，請說明。每個單字都要有完整而細緻的構詞分析：盡可能標出有意義的 prefix、root/base、derivational suffix，逐一解釋可確認的來源、原始義、現代功能，以及有意義的詞素如何共同形成整體詞義；只負責詞性的字尾要明確標示其語法功能，不可假稱它提供了詞義。注意區分現代可辨識構詞與歷史語源；無法可靠拆解的部分直接註明，不可杜撰。每個單字都必須提供自然英文例句及繁體中文翻譯。memory 逐字獨立判斷：若詞根原義確實能幫助推導該單字的現代意思，就用它設計具體、好想像的畫面，清楚說明語意如何連結；不可只寫「某字根＋某形容詞字尾」這種拆字公式。若詞素雖真實存在但不足以推導該字意思，就改用貼合英文發音的諧音，編成具體情境並標示為諧音助記。不要因為本組主題是字根，就強迫每個字都使用字根記憶法。輸出前逐字核對：每個 memory 都必須真的有助於記住該字，不得只是重複 note。輸出繁體中文 JSON：{root:詞素本身,rootMeaning:核心意思,origin:來源語言或字源說明,explanation:詞根整體教學與語意發展,words:[{en:英文單字原形,pos:詞性,zh:繁體中文意思,example:英文例句<br>繁體中文翻譯,note:細緻構詞拆解（各詞素義、來源、功能及組合推理）,memory:能推導詞義時採字根聯想，否則明確標示為諧音助記}]}。各欄位皆須存在；不得猜測字源或使用空泛的拆解。" ;
     parts.push({ text: "請產生今日中高階字根教學。程度：" + level + "。優先選擇對閱讀文章、理解學術字彙有幫助的詞素，嚴格排除過於基礎的衍生字。" });
     maxOutputTokens = 2600;
+  } else if (action === "daily-writing") {
+    const level = String(body.level || "高中學測作文程度").slice(0, 80);
+    systemInstruction =
+      "你是熟悉臺灣高中學測英文作文的資深寫作教師。請每日創作一個完整、自然、可遷移到學測作文的英文句子，不是作文題目指示，也不是整段文章。句子篇幅約 20 至 32 個英文單字，複雜度與一題學測翻譯單句相近；內容有明確觀點或細節，避免陳腔濫調、空泛口號和不自然的艱深字。主題可從個人成長、學習、科技、環境、人際關係、文化、志工服務、社會觀察等高中常見寫作題材輪替。請附準確自然的繁體中文翻譯及適用情境。\\n" +
+      "請把英文句子拆成 3 至 5 個真正值得學習的關鍵片段，part 必須是原句中連續且完全一致的原文片段；role 說明該片段的句法功能或表達作用，explanation 用繁體中文解釋它如何組成句意、為何值得學。不要逐字切碎，也不要把整句原樣重複。\\n" +
+      "高分詞彙要分成兩種不同目標。precision（精準道地型）：提供原句中較普通的字或片語之自然升級選項，重點是更貼切、道地、精準、搭配更好；不必艱深，常用但更好的表達通常更值得推薦。enrichment（內容延伸型）：不是單純同義替換，而是提供能補入具體細節、原因、影響、態度、情境或更細緻意涵的詞語／片語，讓作文內容更充實。兩種類型都要清楚指出 original 在句中的原始表達，每種類型至少提供 2 組，且每組 options 至少 2 個選項；每個選項都要說明中文意思、語意或語氣差異，以及自然的英文例句。不要把冷僻字、長字或單純字數較多視為高分。\\n" +
+      "再提供 2 至 3 個值得遷移到其他學測作文題目的句型，pattern 寫成可替換內容的結構，function 說明適用情境與表達效果，example 給自然例句。最後補充一則 usageNote，提醒常見誤用或如何依題意調整。\\n" +
+      "輸出繁體中文 JSON，所有欄位都必須存在：{theme:主題標籤,sentence:完整英文句子,translation:繁體中文翻譯,context:適用情境,keyParts:[{part:原句連續片段,role:句法或表達功能,explanation:中文解說}],vocabulary:[{original:原句較普通或可深化的詞語,type:precision或enrichment,options:[{word:替換或延伸表達,meaning:繁體中文意思,nuance:語意語氣及使用差異,example:自然英文例句}]}],sentencePatterns:[{pattern:可遷移句型,function:功能與適用情境,example:自然英文例句}],usageNote:寫作提醒}。請確保英文例句文法正確、搭配自然，且所有替換都符合 original 所在語境。";
+    parts.push({ text: "請生成今日一則學測英文作文句型教學。程度：" + level + "。依照規格提供一個完整英文句子、拆解、兩種不同取向的詞彙建議及可遷移句型。" });
+    maxOutputTokens = 3000;
   } else if (action === "translation-discussion") {
     const question = String(body.question || "").slice(0, 1200);
     const direction = body.direction === "en-zh" ? "en-zh" : "zh-en";
@@ -131,9 +139,7 @@ function buildRequest(action, body) {
       originalQuestion: question,
       studentAttempt: answer,
       conciseFullCreditVersion: analysis.idealTranslation?.translation || "",
-      highScoreWritingVersion: analysis.highScoreWriting?.translation || "",
-      highScoreVocabulary: analysis.highScoreWriting?.vocabulary || [],
-      sentencePatterns: analysis.highScoreWriting?.sentencePatterns || [],
+      studentReview: analysis.studentReview || null,
       previousAnalysis: analysis,
       discussion: messages
     };
