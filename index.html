@@ -1555,28 +1555,61 @@ const generateAiDailyPhrases=async()=>{
   if(aiDailyPhrases?.locked){setAiMessage('這份片語內容已鎖定，請先解除鎖定再重新產生。');return;}
   setAiBusy(true);setAiMessage('正在整理中高階片語……');
   try{
+    const today=localDayKey();
     const seenTerms=loadDailySeenTerms();
     const seenSet=new Set(seenTerms);
-    const result=await callGeminiApi({action:'daily-phrases',mode:aiPhraseMode,level:'高中學測至英文雜誌程度；同詞族模式必須盡可能完整列出所有真實、常見且有辨析價值的片語，不設定固定數量',seenTerms});
+    const previousIndex=Number.isInteger(aiDailyPhrases?.sequenceIndex)?aiDailyPhrases.sequenceIndex:-1;
+    const sameSequenceDay=aiDailyPhrases?.date===today&&previousIndex>=0;
+    const sequenceIndex=aiPhraseMode==='family'?(sameSequenceDay?previousIndex:previousIndex+1):previousIndex;
+    const previousHistory=Array.isArray(aiDailyPhrases?.seriesHistory)?aiDailyPhrases.seriesHistory:[];
+    const previousCore=normalizeDailyTerm(aiDailyPhrases?.coreWord||'');
+    const seenCoreWords=[...new Set([
+      ...previousHistory.map(normalizeDailyTerm),
+      ...(previousIndex>=0&&previousCore?[previousCore]:[])
+    ].filter(Boolean).filter(value=>!(sameSequenceDay&&value===previousCore)))];
+    const requestedCoreWord=aiPhraseMode==='family'?(sequenceIndex===0?'bring':sequenceIndex===1?'account':''):'';
+    const result=await callGeminiApi({
+      action:'daily-phrases',mode:aiPhraseMode,
+      level:'高中學測至英文雜誌程度；片語解釋必須拆解各部分再組合說明，不混入其他片語',
+      coreWord:requestedCoreWord,seenCoreWords,seenTerms
+    });
+    const generatedCoreWord=String(result.coreWord||requestedCoreWord||result.items?.[0]?.coreWord||'').trim();
+    const generatedCoreKey=normalizeDailyTerm(generatedCoreWord);
+    if(aiPhraseMode==='family'){
+      if(!generatedCoreWord)throw new Error('AI 沒有回傳本組核心詞，請重新產生。');
+      if(requestedCoreWord&&generatedCoreKey!==normalizeDailyTerm(requestedCoreWord))throw new Error('本日指定詞族應為 '+requestedCoreWord+' 系列，但 AI 回傳了其他核心詞；請再試一次。');
+      if(seenCoreWords.includes(generatedCoreKey))throw new Error('AI 選到了之前用過的詞族「'+generatedCoreWord+'」，請重新產生新的詞族。');
+    }
     const stamp=Date.now();
     const batchSeen=new Set();
     const items=(Array.isArray(result.items)?result.items:[]).map((item,index)=>({
       id:'daily_phrase_'+stamp+'_'+index,
       phrase:String(item.phrase||'').trim(),meaning:String(item.meaning||'').trim(),explanation:String(item.explanation||item.literalExplanation||'').trim(),example:String(item.example||'').trim(),
-      group:String(item.group||result.group||'').trim(),coreWord:String(item.coreWord||result.coreWord||'').trim(),
+      group:String(item.group||result.group||'').trim(),coreWord:String(item.coreWord||generatedCoreWord).trim(),
       similarTo:String(item.similarTo||'').trim(),difference:String(item.difference||'').trim(),examPoint:String(item.examPoint||'').trim(),context:String(item.context||'').trim(),
       collocations:Array.isArray(item.collocations)?item.collocations.map(value=>String(value||'').trim()).filter(Boolean):[]
     })).filter(item=>{
       const key=normalizeDailyTerm(item.phrase);
+      const itemCore=normalizeDailyTerm(item.coreWord);
       if(!key||seenSet.has(key)||batchSeen.has(key))return false;
+      if(aiPhraseMode==='family'&&itemCore!==generatedCoreKey)return false;
       batchSeen.add(key);return true;
     });
-    if(!items.length)throw new Error('沒有找到未出現過的片語；請重新產生。');
+    if(!items.length)throw new Error('沒有找到符合本組核心詞、且未出現過的片語；請重新產生。');
     addDailySeenTerms(items.map(item=>item.phrase));
-    const daily={date:localDayKey(),mode:aiPhraseMode,coreWord:String(result.coreWord||'').trim(),group:String(result.group||'').trim(),items,selectedIds:items.map(item=>item.id),locked:false,updatedAt:Date.now()};
+    const nextSeriesHistory=aiPhraseMode==='family'
+      ?[...new Set([...seenCoreWords,generatedCoreKey])]
+      :previousHistory;
+    const daily={
+      date:today,mode:aiPhraseMode,
+      coreWord:aiPhraseMode==='family'?generatedCoreWord:(aiDailyPhrases?.coreWord||''),
+      group:String(result.group||'').trim(),items,selectedIds:items.map(item=>item.id),
+      sequenceIndex,seriesHistory:nextSeriesHistory,
+      locked:false,updatedAt:Date.now()
+    };
     setAiDailyPhrases(daily);setAiPhraseMode(aiPhraseMode);setAiPhraseSelectedIds(daily.selectedIds);
     localStorage.setItem(DAILY_PHRASES_KEY,JSON.stringify(daily));
-    setAiMessage((aiPhraseMode==='family'?'同詞族辨析組':'精選片語清單')+'已整理 '+items.length+' 個片語。勾選想收藏的項目即可加入字卡。');
+    setAiMessage((aiPhraseMode==='family'?generatedCoreWord+' 詞族':'精選片語清單')+'已整理 '+items.length+' 個片語。各項解釋均以拆解後組合的方式呈現。');
   }catch(error){setAiMessage('❌ '+error.message);}
   finally{setAiBusy(false);}
 };
@@ -1727,7 +1760,8 @@ const renderCardHeader=()=>(
 <button onClick={e=>{e.stopPropagation();toggleStar(currentWord.id,'yellow',currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentStarState.yellow?'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-amber-400'}`} title="黃星星（不太記得）">★</button>  
 <button onClick={e=>{e.stopPropagation();toggleStar(currentWord.id,'blue',currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentStarState.blue?'bg-blue-500/20 text-blue-300 border-blue-500/50 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-blue-400'}`} title="藍星星（不太記得部分字義）">★</button>
 <button onClick={e=>{e.stopPropagation();toggleSpecialStar(currentWord.id,currentWordBookId)}} className={`p-1.5 rounded-lg text-xs font-bold transition-all border ${currentSpecialStarred?'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/60 shadow-sm':'bg-gray-900/60 text-gray-600 border-gray-800 hover:text-fuchsia-300'}`} title="✨ 典藏星：從一般書庫與測驗隱藏，不計入熟練度">✦</button>
-<button onClick={e=>{e.stopPropagation();speakWord(currentWord.en||currentWord.word)}} className="ml-1 px-2.5 py-1 bg-indigo-900/40 hover:bg-indigo-900/70 text-indigo-300 rounded-lg text-xs flex items-center gap-1 border border-indigo-700/50 transition-colors" title="發音 (Pronunciation)">🔊 發音</button>  
+<button onClick={e=>{e.stopPropagation();speakWord(currentWord.en||currentWord.word)}} className="ml-1 px-2.5 py-1 bg-indigo-900/40 hover:bg-indigo-900/70 text-indigo-300 rounded-lg text-xs flex items-center gap-1 border border-indigo-700/50 transition-colors" title="發音 (Pronunciation)">🔊 發音</button>
+{mainMode==='bank'&&bankViewMode==='card'&&!isAiPhraseCard(currentWord)&&<button type="button" aria-label="重新生成這張單字卡" title="重新生成這張單字卡（需要再次確認）" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="w-7 h-7 rounded-lg text-gray-600 hover:text-violet-300 hover:bg-violet-500/10 transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-violet-400 disabled:opacity-30">↻</button>}
 </div>  
 </div>  
 );  
@@ -2402,7 +2436,7 @@ return(
 {currentWord.root&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">字根字源：</span><span className="text-gray-300">{currentWord.root}</span></div>}  
 {currentWord.mem&&<div className="bg-gray-900/60 p-2.5 rounded-lg border border-gray-800"><span className="text-indigo-400 font-semibold">{isAiPhraseCard(currentWord)?'片語說明：':'記憶聯想：'}</span><span className="text-gray-300">{currentWord.mem}</span></div>}  
 </div>
-{mainMode==='bank'&&!isAiPhraseCard(currentWord)&&<div className="mt-1 flex justify-end"><button type="button" aria-label="重新生成這張單字卡" title="重新生成這張單字卡" disabled={aiBusy} onClick={e=>{e.stopPropagation();requestRegenerateCurrentCard();}} className="rounded-full px-2 py-1 text-[10px] text-slate-500/60 hover:text-violet-300 hover:bg-violet-500/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-violet-400 disabled:opacity-30">{aiBusy?'生成中…':'↻'}</button></div>}
+
 </div>
   
 <div className="grid grid-cols-4 gap-1.5 mt-4 pt-2 border-t border-gray-800">  
