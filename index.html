@@ -153,7 +153,7 @@ const mergeCloudData = (localData, cloudData) => {
       history: [...historyMap.values()].sort((x,y) => (Number(x.at) || new Date(x.at || 0).getTime() || 0) - (Number(y.at) || new Date(y.at || 0).getTime() || 0)).slice(-200)
     };
   }
-  const mergeTextHistory = (left, right) => [...new Set([...(Array.isArray(left)?left:[]), ...(Array.isArray(right)?right:[])].map(value=>String(value||'').trim().toLowerCase()).filter(Boolean))].slice(-12000);
+  const mergeTextHistory = (left, right) => [...new Set([...(Array.isArray(left)?left:[]), ...(Array.isArray(right)?right:[])].map(value=>String(value||'').trim().toLowerCase()).filter(Boolean))];
   const localPhraseHistory = parseCloudValue(localData[DAILY_PHRASE_HISTORY_KEY], []);
   const cloudPhraseHistory = parseCloudValue(cloudData[DAILY_PHRASE_HISTORY_KEY], []);
   const phraseHistory = mergeTextHistory(cloudPhraseHistory, localPhraseHistory);
@@ -169,7 +169,7 @@ const mergeCloudData = (localData, cloudData) => {
   const bookMap = new Map();
   [...(Array.isArray(cloudBooks) ? cloudBooks : []), ...(Array.isArray(localBooks) ? localBooks : [])].forEach(book => {
     if (!book?.id || book.id === BUILTIN_BOOK_ID || book.id === ALLPLUS_BOOK.id) return;
-    if ((Number(deletedBooks[book.id])||0) >= (Number(book.updatedAt)||Number(book.createdAt)||0)) return;
+    if (Number(deletedBooks[book.id])||0) return;
     const old = bookMap.get(book.id);
     if (!old) { bookMap.set(book.id, book); return; }
     const words = new Map();
@@ -1026,7 +1026,7 @@ const importProgressBackup=async(event)=>{
     const bookMap=new Map();
     [...(Array.isArray(currentBooks)?currentBooks:[]),...incomingBooks].forEach(book=>{
       if(!book||!book.id||book.id===BUILTIN_BOOK_ID||book.id===ALLPLUS_BOOK.id)return;
-      if((Number(mergedDeletedBooks[book.id])||0)>=(Number(book.updatedAt)||Number(book.createdAt)||0))return;
+      if(Number(mergedDeletedBooks[book.id])||0)return;
       bookMap.set(book.id,book);
     });
     const mergedBooks=[...bookMap.values()].sort((a,b)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0));
@@ -1086,7 +1086,7 @@ if(backup.aiDailyPhrases){
     }
     const mergeImportedHistory=(key,incoming)=>{
       const current=JSON.parse(localStorage.getItem(key)||'[]')||[];
-      const merged=[...new Set([...(Array.isArray(current)?current:[]),...(Array.isArray(incoming)?incoming:[])].map(value=>String(value||'').trim().toLowerCase()).filter(Boolean))].slice(-12000);
+      const merged=[...new Set([...(Array.isArray(current)?current:[]),...(Array.isArray(incoming)?incoming:[])].map(value=>String(value||'').trim().toLowerCase()).filter(Boolean))];
       localStorage.setItem(key,JSON.stringify(merged));
     };
     mergeImportedHistory(DAILY_PHRASE_HISTORY_KEY,backup.phraseGenerationHistory);
@@ -1237,7 +1237,7 @@ const persistCustomBookWords=(bookId,nextWords,nextGroups)=>{
   const book=books.find(item=>item.id===bookId);
   if(!book||book.builtin||book.managed){setNotice('只有自訂書本可以修改字卡。');return false;}
   const nextGroupsList=[...new Set([...(book.groups||[]),...(nextGroups||[]),...(nextWords||[]).map(word=>word.group||'Group 1')])];
-   const groupChanged=nextGroupsList.join('\\u001f')!==(book.groups||[]).join('\\u001f');
+   const groupChanged=nextGroupsList.join('|')!==(book.groups||[]).join('|');
    const updatedBook={...book,words:nextWords,groups:nextGroupsList,groupsUpdatedAt:groupChanged?Date.now():(book.groupsUpdatedAt||0),updatedAt:Date.now()};
   const next=books.map(item=>item.id===bookId?updatedBook:item);
   saveBooks(next);setBooks(next);
@@ -1583,7 +1583,7 @@ const generateAiDailyPhrases=async()=>{
       });
     }
     if(!items.length)throw new Error('這次 AI 回傳的片語都曾經出現過，請再產生一次。');
-    const nextHistory=[...new Set([...history,...items.map(item=>normalizeDailyGeneratedTerm(item.phrase))])].slice(-12000);
+    const nextHistory=[...new Set([...history,...items.map(item=>normalizeDailyGeneratedTerm(item.phrase))])];
     localStorage.setItem(DAILY_PHRASE_HISTORY_KEY,JSON.stringify(nextHistory));
     const daily={date:localDayKey(),mode:aiPhraseMode,coreWord:String(result.coreWord||'').trim(),group:String(result.group||'').trim(),items,selectedIds:items.map(item=>item.id),locked:false,updatedAt:Date.now()};
     setAiDailyPhrases(daily);setAiPhraseMode(aiPhraseMode);setAiPhraseSelectedIds(daily.selectedIds);
@@ -1616,7 +1616,7 @@ const generateAiDailyRoot=async()=>{
       }
     }
     if(!root)throw new Error('這次 AI 沒有找到未出現過、且符合高中學測與雜誌程度的完整字根字族，請再產生一次。');
-    const nextHistory=[...new Set([...history,normalizeDailyGeneratedTerm(root.root),...root.words.map(item=>normalizeDailyGeneratedTerm(item.en))])].slice(-12000);
+    const nextHistory=[...new Set([...history,normalizeDailyGeneratedTerm(root.root),...root.words.map(item=>normalizeDailyGeneratedTerm(item.en))])];
     localStorage.setItem(DAILY_ROOT_HISTORY_KEY,JSON.stringify(nextHistory));
     root.selectedIds=root.words.map(item=>item.id);
     setAiDailyRoot(root);setAiRootSelectedIds(root.selectedIds);
