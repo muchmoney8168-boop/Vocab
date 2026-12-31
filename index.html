@@ -1384,7 +1384,6 @@ const requestRegenerateCurrentCard=()=>{
 const confirmRegenerateCurrentCard=async()=>{
   const target=regenerateConfirmTarget;
   if(!target||aiBusy)return;
-  if(target.bookId!==activeBookId){setRegenerateConfirmTarget(null);setNotice('目前書本已切換，請重新選擇要生成的字卡。');return;}
   const book=books.find(item=>item.id===target.bookId);
   const original=target.word||(target.bookId===BUILTIN_BOOK_ID?words.find(item=>String(item.id)===String(target.wordId)):(book?.words||[]).find(item=>String(item.id)===String(target.wordId)));
   if(!book||!original||!target.en){setRegenerateConfirmTarget(null);setNotice('找不到這張字卡，請重新整理後再試。');return;}
