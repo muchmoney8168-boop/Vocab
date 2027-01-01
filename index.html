@@ -87,16 +87,15 @@ const saveBooks=books=>{try{const deleted=new Set(JSON.parse(localStorage.getIte
 const EMPTY_LEARNING_RECORD={red:0,yellow:0,green:0,blue:0,mastery:null,masteryScore:null,history:[],yellowStar:false,blueStar:false,specialStar:false,specialStarUpdatedAt:null,lastReviewedAt:null,};
 const MASTERY_BASE_SCORE={red:10,yellow:35,green:62,blue:88};
 const clampScore=value=>Math.max(0,Math.min(100,Math.round(value)));
-// 升級門檻高於降級門檻，避免分數在邊界附近反覆跳級。
-const resolveMastery=(score,current)=>{
-  const up={red:32,yellow:60,green:87,blue:101};
-  const down={red:-1,yellow:18,green:46,blue:73};
-  let level=current||'red';
-  const order=['red','yellow','green','blue'];
-  while(order.indexOf(level)<3&&score>=up[level])level=order[order.indexOf(level)+1];
-  while(order.indexOf(level)>0&&score<down[level])level=order[order.indexOf(level)-1];
-  return level;
+// 熟練度只由最近兩次按鈕評分決定；較差的一次占 70%，較好的一次占 30%。
+const calculateMasteryScore=(currentRating,previousRating)=>{
+  const currentScore=MASTERY_BASE_SCORE[currentRating]??MASTERY_BASE_SCORE.red;
+  const previousScore=MASTERY_BASE_SCORE[previousRating];
+  if(!Number.isFinite(previousScore))return currentScore;
+  return clampScore(0.7*Math.min(previousScore,currentScore)+0.3*Math.max(previousScore,currentScore));
 };
+// 使用固定門檻，避免舊熟練度等級繼續影響新結果。
+const resolveMastery=score=>score>=87?'blue':score>=60?'green':score>=32?'yellow':'red';
 const shuffleArray=items=>{const result=[...items];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}return result;};
 const loadLearningRecords=()=>{try{const raw=localStorage.getItem(LEARNING_STORAGE_KEY);const records=raw?JSON.parse(raw)||{}:{};let migrated=false;Object.keys(records).forEach(key=>{if(!key.includes("::")){records[`${BUILTIN_BOOK_ID}::${key}`]=records[key];delete records[key];migrated=true;}});if(migrated)localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(records));return records;}catch(e){console.error("讀取學習紀錄失敗：",e);return{};}};
 const saveLearningRecords=records=>{try{localStorage.setItem(LEARNING_STORAGE_KEY,JSON.stringify(records));}catch(e){console.error("儲存學習紀錄失敗：",e);}};
@@ -883,7 +882,6 @@ const handleRate=(level,currentWordId)=>{
     const currentBookId=mainMode==="review_active"?(reviewQueue[reviewIndex]?.__bookId||activeBookId):activeBookId;
     const now=Date.now(),records=loadLearningRecords(),key=learningKey(currentWordId,currentBookId),old=normalizeLearningRecord(records[key]);
     const history=Array.isArray(old.history)?old.history:[];
-    const previousLevel=old.mastery||null;
     let fsrsResult=null;
     let wasNewAnkiCard=false;
     if(isAnkiReview){
@@ -898,15 +896,9 @@ const handleRate=(level,currentWordId)=>{
         return;
       }
     }
-    let score=old.masteryScore!==null&&old.masteryScore!==undefined&&Number.isFinite(Number(old.masteryScore))?Number(old.masteryScore):(previousLevel?MASTERY_BASE_SCORE[previousLevel]:null);
-    if(score===null)score=MASTERY_BASE_SCORE[level];
-    else{
-      const lastEvent=history[history.length-1],previousReviewAt=lastEvent?.at||old.lastReviewedAt;
-      const gap=previousReviewAt?now-(Number(previousReviewAt)||now):Infinity;
-      const evidenceFactor=gap<10*60*1000?.35:gap<24*60*60*1000?.65:gap>=3*24*60*60*1000?1.15:1;
-      score=clampScore(score+({red:-12,yellow:-5,green:5,blue:9}[level]||0)*evidenceFactor);
-    }
-    const mastery=resolveMastery(score,previousLevel||level);
+    const previousRating=history.length?history[history.length-1]?.rating:null;
+    const score=calculateMasteryScore(level,previousRating);
+    const mastery=resolveMastery(score);
     const event={rating:level,at:now,scoreAfter:score,masteryAfter:mastery};
     let updated={...old,[level]:(Number(old[level])||0)+1,mastery,masteryScore:score,lastReviewedAt:now,history:[...history,event].slice(-200)};
     if(isAnkiReview&&fsrsResult){
